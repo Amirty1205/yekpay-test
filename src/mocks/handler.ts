@@ -14,8 +14,14 @@ const idempotencyStore = new Map<
   { body: string; refund: Transaction }
 >();
 
+const delay = (min: number, max: number): Promise<void> =>
+  new Promise((resolve) =>
+    setTimeout(resolve, min + Math.random() * (max - min)),
+  );
+
 export const handlers = [
-  http.get("/api/v1/transactions", ({ request }) => {
+  http.get("/api/v1/transactions", async ({ request }) => {
+    await delay(300, 2000);
     const url = new URL(request.url);
 
     const transactions = filterTransactions(getTransactions(), {
@@ -31,6 +37,27 @@ export const handlers = [
     const result = paginateTransactions(transactions, { page, size });
 
     return HttpResponse.json(result);
+  }),
+
+  http.get("/api/v1/transactions/:id", async ({ params }) => {
+    await delay(300, 2000);
+
+    const transaction = getTransactions().find(
+      (item) => item.id === String(params.id),
+    );
+
+    if (!transaction) {
+      return HttpResponse.json(
+        { message: "Transaction not found" },
+        { status: 404 },
+      );
+    }
+
+    const refunds = getTransactions().filter(
+      (item) => item.type === "refund" && item.parentId === transaction.id,
+    );
+
+    return HttpResponse.json({ ...transaction, refunds });
   }),
 
   http.post("/api/v1/transactions/:id/refunds", async ({ request, params }) => {
@@ -127,14 +154,11 @@ export const handlers = [
       body: requestBody,
       refund,
     });
-    const delay = 10_000 + Math.random() * 20_000;
-
-    setTimeout(() => {
+    void delay(10_000, 30_000).then(() => {
       const failed = Math.random() < 0.1;
 
       updateRefundStatus(refund.id, failed ? "failed" : "succeeded");
-    }, delay);
-
+    });
 
     return HttpResponse.json(refund, { status: 201 });
   }),

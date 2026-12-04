@@ -5,7 +5,7 @@
 @import "@fontsource/vazirmatn/700.css";
 
 /* Design tokens */
-@import "./variables.css";
+@import "./styles/variables.css";
 
 /* Global styles */
 * {

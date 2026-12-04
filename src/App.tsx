@@ -1,7 +1,10 @@
+import OverviewHeader from './components/OverviewHeader/OverviewHeader'
+
 function App() {
-  return(
-    <>
-    </>
+  return (
+    <main>
+      <OverviewHeader />
+    </main>
   )
 }
 

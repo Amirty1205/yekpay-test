@@ -1,5 +1,9 @@
 import { http, HttpResponse } from "msw";
-import { getTransactions } from "../data/transactionStore";
+import {
+  getTransactions,
+  getRefundableAmount,
+  createRefund,
+} from "../data/transactionStore";
 import { filterTransactions } from "../data/transactionFilters";
 import { paginateTransactions } from "../data/transactionPagination";
 
@@ -20,5 +24,79 @@ export const handlers = [
     const result = paginateTransactions(transactions, { page, size });
 
     return HttpResponse.json(result);
+  }),
+
+  http.post("/api/v1/transactions/:id/refunds", async ({ request, params }) => {
+    const idempotencyKey = request.headers.get("Idempotency-Key");
+
+    if (!idempotencyKey) {
+      return HttpResponse.json(
+        { message: "Idempotency-Key header is required" },
+        { status: 400 },
+      );
+    }
+
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return HttpResponse.json(
+        { message: "Invalid request body" },
+        { status: 400 },
+      );
+    }
+
+    if (
+      typeof body !== "object" ||
+      body === null ||
+      !("amount" in body) ||
+      !("reason" in body) ||
+      typeof body.amount !== "string" ||
+      typeof body.reason !== "string" ||
+      !body.reason.trim() ||
+      !/^[1-9]\d*$/.test(body.amount)
+    ) {
+      return HttpResponse.json(
+        { message: "Invalid refund request" },
+        { status: 400 },
+      );
+    }
+
+    const paymentId = String(params.id);
+
+    const payment = getTransactions().find(
+      (transaction) => transaction.id === paymentId,
+    );
+
+    if (!payment || payment.type !== "payment") {
+      return HttpResponse.json(
+        { message: "Payment not found" },
+        { status: 404 },
+      );
+    }
+
+    const refundableAmount = getRefundableAmount(paymentId);
+
+    if (refundableAmount === 0n || BigInt(body.amount) > refundableAmount) {
+      return HttpResponse.json(
+        {
+          message:
+            "Payment is not refundable or amount exceeds refundable balance",
+        },
+        { status: 422 },
+      );
+    }
+
+    const refund = createRefund(paymentId, body.amount, body.reason.trim());
+
+    if (!refund) {
+      return HttpResponse.json(
+        { message: "Unable to create refund" },
+        { status: 422 },
+      );
+    }
+
+    return HttpResponse.json(refund, { status: 201 });
   }),
 ];

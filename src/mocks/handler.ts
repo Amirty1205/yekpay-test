@@ -3,9 +3,16 @@ import {
   getTransactions,
   getRefundableAmount,
   createRefund,
+  updateRefundStatus,
 } from "../data/transactionStore";
 import { filterTransactions } from "../data/transactionFilters";
 import { paginateTransactions } from "../data/transactionPagination";
+import type { Transaction } from "../types/transactions";
+
+const idempotencyStore = new Map<
+  string,
+  { body: string; refund: Transaction }
+>();
 
 export const handlers = [
   http.get("/api/v1/transactions", ({ request }) => {
@@ -65,6 +72,25 @@ export const handlers = [
 
     const paymentId = String(params.id);
 
+    const idempotencyStoreKey = `${paymentId}:${idempotencyKey}`;
+    const requestBody = JSON.stringify({
+      amount: body.amount,
+      reason: body.reason,
+    });
+
+    const existingRequest = idempotencyStore.get(idempotencyStoreKey);
+
+    if (existingRequest) {
+      if (existingRequest.body !== requestBody) {
+        return HttpResponse.json(
+          { message: "Idempotency key reused with a different request body" },
+          { status: 409 },
+        );
+      }
+
+      return HttpResponse.json(existingRequest.refund, { status: 201 });
+    }
+
     const payment = getTransactions().find(
       (transaction) => transaction.id === paymentId,
     );
@@ -96,6 +122,19 @@ export const handlers = [
         { status: 422 },
       );
     }
+
+    idempotencyStore.set(idempotencyStoreKey, {
+      body: requestBody,
+      refund,
+    });
+    const delay = 10_000 + Math.random() * 20_000;
+
+    setTimeout(() => {
+      const failed = Math.random() < 0.1;
+
+      updateRefundStatus(refund.id, failed ? "failed" : "succeeded");
+    }, delay);
+
 
     return HttpResponse.json(refund, { status: 201 });
   }),

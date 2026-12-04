@@ -106,6 +106,23 @@ describe("filterTransactions", () => {
     expect(result.map((transaction) => transaction.id)).toEqual(["2"]);
   });
 
+  it("searches by order ID", () => {
+    const result = filterTransactions(transactions, { q: "ORD-001" });
+    expect(result.map((t) => t.id)).toEqual(["1"]);
+  });
+
+  it("searches by customer email case-insensitively", () => {
+    const result = filterTransactions(transactions, {
+      q: "JOHN@EXAMPLE.COM",
+    });
+    expect(result.map((t) => t.id)).toEqual(["1"]);
+  });
+
+  it("searches by card's last four digits", () => {
+    const result = filterTransactions(transactions, { q: "5678" });
+    expect(result.map((t) => t.id)).toEqual(["2"]);
+  });
+
   it("does not modify the original array", () => {
     const original = [...transactions];
 

@@ -4,6 +4,7 @@ interface TransactionFilters {
   from?: string | null;
   to?: string | null;
   status?: string | null;
+  q?: string | null;
 }
 
 export const filterTransactions = (
@@ -21,8 +22,7 @@ export const filterTransactions = (
 
   if (filters.to) {
     result = result.filter(
-      (transaction) =>
-        new Date(transaction.createdAt) < new Date(filters.to!),
+      (transaction) => new Date(transaction.createdAt) < new Date(filters.to!),
     );
   }
 
@@ -31,6 +31,17 @@ export const filterTransactions = (
 
     result = result.filter((transaction) =>
       statuses.includes(transaction.status),
+    );
+  }
+
+  if (filters.q) {
+    const query = filters.q.trim().toLowerCase();
+
+    result = result.filter(
+      (transaction) =>
+        transaction.orderId.toLowerCase().includes(query) ||
+        transaction.customer.email.toLowerCase().includes(query) ||
+        transaction.card.last4.includes(query),
     );
   }
 

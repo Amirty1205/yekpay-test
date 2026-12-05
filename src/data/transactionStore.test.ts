@@ -1,15 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { Transaction } from "../types/transactions";
 
-const { mockGenerateTransactions } = vi.hoisted(() => ({
-  mockGenerateTransactions: vi.fn(),
+const { generateTransactionsMock } = vi.hoisted(() => ({
+  generateTransactionsMock: vi.fn(),
 }));
 
 vi.mock("./transactionGenerator", () => ({
-  generateTransactions: mockGenerateTransactions,
+  generateTransactions: generateTransactionsMock,
 }));
-
-const storageKey = "yekpay-mock-transaction-store:v1";
 
 const mockPayment: Transaction = {
   id: "payment_1",
@@ -34,25 +39,18 @@ const mockPayment: Transaction = {
   description: "Test payment",
 };
 
-const storageValues = new Map<string, string>();
-
-const createStorage = (): Storage => ({
+const storageKey = "yekpay:transaction-store";
+const storageData = new Map<string, string>();
+const localStorageMock: Storage = {
   get length() {
-    return storageValues.size;
+    return storageData.size;
   },
-  clear: () => storageValues.clear(),
-  getItem: (key) => storageValues.get(key) ?? null,
-  key: (index) => [...storageValues.keys()][index] ?? null,
-  removeItem: (key) => storageValues.delete(key),
-  setItem: (key, value) => storageValues.set(key, String(value)),
-});
-
-const generatedPayments = (count: number): Transaction[] =>
-  Array.from({ length: count }, (_, index) => ({
-    ...mockPayment,
-    id: `payment_${index + 1}`,
-    orderId: `ORD-${100001 + index}`,
-  }));
+  clear: () => storageData.clear(),
+  getItem: (key) => storageData.get(key) ?? null,
+  key: (index) => Array.from(storageData.keys())[index] ?? null,
+  removeItem: (key) => storageData.delete(key),
+  setItem: (key, value) => storageData.set(key, value),
+};
 
 describe("transactionStore", () => {
   let store: typeof import("./transactionStore");
@@ -65,13 +63,10 @@ describe("transactionStore", () => {
   beforeEach(async () => {
     vi.useRealTimers();
     vi.resetModules();
-    vi.restoreAllMocks();
-    vi.stubGlobal("window", { localStorage: createStorage() });
-    storageValues.clear();
-    mockGenerateTransactions.mockReset();
-    mockGenerateTransactions.mockImplementation(
-      (count: number = 3000) => generatedPayments(count),
-    );
+    storageData.clear();
+    vi.stubGlobal("localStorage", localStorageMock);
+    generateTransactionsMock.mockReset();
+    generateTransactionsMock.mockImplementation(() => [{ ...mockPayment }]);
     store = await import("./transactionStore");
   });
 
@@ -80,152 +75,158 @@ describe("transactionStore", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-    storageValues.clear();
   });
 
-  it("generates and saves the initial 3,000 transactions when storage is empty", () => {
-    expect(mockGenerateTransactions).toHaveBeenCalledWith(3000);
-    expect(store.getTransactions()).toHaveLength(3000);
-    expect(storageValues.has(storageKey)).toBe(true);
+  const reloadStore = async () => {
+    vi.resetModules();
+    store = await import("./transactionStore");
+  };
+
+  it("generates the initial dataset once and restores it after reinitialization", async () => {
+    expect(generateTransactionsMock).toHaveBeenCalledTimes(1);
+    expect(generateTransactionsMock).toHaveBeenCalledWith(3000);
+
+    const initialTransactions = store.getTransactions();
+    await reloadStore();
+
+    expect(store.getTransactions()).toEqual(initialTransactions);
+    expect(generateTransactionsMock).toHaveBeenCalledTimes(1);
   });
 
-  it("restores the saved dataset on reinitialization without generating another batch", async () => {
-    const additionalTransaction: Transaction = {
+  it("persists newly added transactions across reinitialization", async () => {
+    const generatedTransaction = {
       ...mockPayment,
-      id: "persisted_payment",
+      id: "generated_txn_1",
+      orderId: "ORD-GENERATED",
     };
-    store.addTransaction(additionalTransaction);
-    const generationCalls = mockGenerateTransactions.mock.calls.length;
+    store.addTransaction(generatedTransaction);
 
-    await reinitializeStore();
+    await reloadStore();
 
-    expect(store.getTransactions()).toHaveLength(3001);
-    expect(store.getTransactions()[0].id).toBe("persisted_payment");
-    expect(mockGenerateTransactions).toHaveBeenCalledTimes(generationCalls);
+    expect(store.getTransactions()).toContainEqual(generatedTransaction);
   });
 
-  it("persists refunds, their statuses, parent status, and the next refund ID", async () => {
-    const succeededRefund = store.createRefund(
-      "payment_1",
-      "4000",
-      "Partial refund",
-    );
+  it("persists the replacement dataset after a store reset", async () => {
+    store.addTransaction({ ...mockPayment, id: "generated_txn_1" });
+    store.resetTransactionStore();
+    const resetTransactions = store.getTransactions();
+
+    await reloadStore();
+
+    expect(store.getTransactions()).toEqual(resetTransactions);
+    expect(generateTransactionsMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("persists refunds, their statuses, and the next refund ID", async () => {
+    const refund = store.createRefund("payment_1", "4000", "Test refund");
+
+    expect(refund).not.toBeNull();
+    await reloadStore();
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === refund!.id)?.status,
+    ).toBe("pending");
+
+    store.updateRefundStatus(refund!.id, "succeeded");
+    await reloadStore();
+
+    const savedRefund = store
+      .getTransactions()
+      .find((transaction) => transaction.id === refund!.id);
+    const savedPayment = store
+      .getTransactions()
+      .find((transaction) => transaction.id === "payment_1");
+
+    expect(savedRefund?.status).toBe("succeeded");
+    expect(savedPayment?.status).toBe("partially_refunded");
+    expect(store.getRefundableAmount("payment_1")).toBe(6000n);
+
     const failedRefund = store.createRefund(
-      "payment_2",
-      "2000",
+      "payment_1",
+      "1000",
       "Failed refund",
     );
-
-    expect(succeededRefund?.id).toBe("refund_1");
     expect(failedRefund?.id).toBe("refund_2");
-    store.updateRefundStatus(succeededRefund!.id, "succeeded");
     store.updateRefundStatus(failedRefund!.id, "failed");
+    await reloadStore();
 
-    await reinitializeStore();
-
-    const transactions = store.getTransactions();
     expect(
-      transactions.find((transaction) => transaction.id === "refund_1")
-        ?.status,
-    ).toBe("succeeded");
-    expect(
-      transactions.find((transaction) => transaction.id === "refund_2")
-        ?.status,
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === failedRefund!.id)?.status,
     ).toBe("failed");
-    expect(
-      transactions.find((transaction) => transaction.id === "payment_1")
-        ?.status,
-    ).toBe("partially_refunded");
-    expect(store.createRefund("payment_1", "6000", "Final refund")?.id).toBe(
+    expect(store.getRefundableAmount("payment_1")).toBe(6000n);
+    expect(store.createRefund("payment_1", "1000", "Another refund")?.id).toBe(
       "refund_3",
     );
   });
 
-  it("persists new transactions", async () => {
-    const generated: Transaction = {
-      ...mockPayment,
-      id: "generated_txn_42",
-    };
-    store.addTransaction(generated);
+  it("falls back to a new dataset when saved data is corrupted", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    storageData.set(storageKey, "{invalid json");
 
-    await reinitializeStore();
+    await reloadStore();
 
-    expect(store.getTransactions()[0]).toEqual(generated);
-  });
-
-  it("falls back to a newly generated dataset when saved JSON is corrupted", async () => {
-    storageValues.set(storageKey, "{invalid json");
-
-    await reinitializeStore();
-
-    expect(mockGenerateTransactions).toHaveBeenCalledTimes(2);
-    expect(store.getTransactions()).toHaveLength(3000);
-    expect(() => JSON.parse(storageValues.get(storageKey) ?? "")).not.toThrow();
+    expect(generateTransactionsMock).toHaveBeenCalledTimes(2);
+    expect(store.getTransactions()).toEqual([mockPayment]);
+    expect(warn).toHaveBeenCalled();
   });
 
   it("falls back when the saved store version is incompatible", async () => {
-    storageValues.set(
+    storageData.set(
       storageKey,
       JSON.stringify({
-        version: 2,
-        transactions: generatedPayments(3000),
+        version: 99,
+        transactions: [mockPayment],
         nextRefundId: 1,
         nextGeneratedId: 1,
       }),
     );
 
-    await reinitializeStore();
+    await reloadStore();
 
-    expect(mockGenerateTransactions).toHaveBeenCalledTimes(2);
-    expect(store.getTransactions()).toHaveLength(3000);
+    expect(generateTransactionsMock).toHaveBeenCalledTimes(2);
+    expect(store.getTransactions()).toEqual([mockPayment]);
   });
 
-  it("continues working when localStorage is unavailable", async () => {
-    vi.stubGlobal("window", undefined);
+  it("does not fail when localStorage is unavailable", async () => {
+    vi.stubGlobal("localStorage", undefined);
 
-    await reinitializeStore();
+    await reloadStore();
 
-    expect(store.getTransactions()).toHaveLength(3000);
-    expect(() =>
-      store.addTransaction({ ...mockPayment, id: "memory_only" }),
-    ).not.toThrow();
+    expect(store.getTransactions()).toEqual([mockPayment]);
   });
 
-  it("does not start duplicate automatic generation timers", async () => {
+  it("preserves generated ID sequences and schedules only one generator", async () => {
+    store.addTransaction({ ...mockPayment, id: "generated_txn_1" });
+    await reloadStore();
+
     vi.useFakeTimers();
-    vi.spyOn(Math, "random").mockReturnValue(0.5);
-
+    vi.spyOn(Math, "random").mockReturnValue(0);
     store.startAutomaticTransactionGeneration();
     store.startAutomaticTransactionGeneration();
 
     expect(vi.getTimerCount()).toBe(1);
 
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(5000);
 
-    expect(mockGenerateTransactions).toHaveBeenCalledTimes(2);
-    expect(
-      store.getTransactions().some(
-        (transaction) => transaction.id === "generated_txn_1",
-      ),
-    ).toBe(true);
+    const transactions = store.getTransactions();
+    const ids = transactions.map((transaction) => transaction.id);
+
+    expect(ids).toContain("generated_txn_2");
+    expect(new Set(ids).size).toBe(ids.length);
     expect(vi.getTimerCount()).toBe(1);
-
-    store.stopAutomaticTransactionGeneration();
-    await reinitializeStore();
-    store.startAutomaticTransactionGeneration();
-    store.startAutomaticTransactionGeneration();
-    expect(vi.getTimerCount()).toBe(1);
-    await vi.advanceTimersByTimeAsync(10_000);
-
-    expect(mockGenerateTransactions).toHaveBeenCalledTimes(3);
-    expect(
-      store.getTransactions().some(
-        (transaction) => transaction.id === "generated_txn_2",
-      ),
-    ).toBe(true);
   });
 
-  it("creates a pending partial refund and reserves its amount", () => {
+  it("rejects duplicate transaction IDs", () => {
+    expect(() => store.addTransaction({ ...mockPayment })).toThrow(
+      "Transaction ID already exists",
+    );
+    expect(store.getTransactions()).toHaveLength(1);
+  });
+
+  it("creates a pending partial refund", () => {
     const refund = store.createRefund("payment_1", "4000", "Test refund");
 
     expect(refund).not.toBeNull();

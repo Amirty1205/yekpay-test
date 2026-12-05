@@ -1,154 +1,228 @@
 import { generateTransactions } from "./transactionGenerator";
 import type { Transaction } from "../types/transactions";
 
-const storageKey = "yekpay-mock-transaction-store:v1";
-const storageVersion = 1;
+const STORAGE_KEY = "yekpay:transaction-store";
+const STORE_VERSION = 1;
 
-interface PersistedStore {
-  version: number;
+interface PersistedTransactionStore {
+  version: typeof STORE_VERSION;
   transactions: Transaction[];
   nextRefundId: number;
   nextGeneratedId: number;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0;
+
+const isPositiveSafeInteger = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
 const isTransaction = (value: unknown): value is Transaction => {
-  if (
-    !isRecord(value) ||
-    typeof value.id !== "string" ||
-    value.id.length === 0 ||
-    (value.type !== "payment" && value.type !== "refund") ||
-    (value.parentId !== null && typeof value.parentId !== "string") ||
-    typeof value.status !== "string" ||
-    typeof value.amount !== "string" ||
-    !/^\d+$/.test(value.amount) ||
-    typeof value.fee !== "string" ||
-    !/^\d+$/.test(value.fee) ||
-    typeof value.currency !== "string" ||
-    typeof value.createdAt !== "string" ||
-    !Number.isFinite(Date.parse(value.createdAt)) ||
-    typeof value.orderId !== "string" ||
-    !isRecord(value.customer) ||
-    typeof value.customer.name !== "string" ||
-    typeof value.customer.email !== "string" ||
-    typeof value.customer.country !== "string" ||
-    !isRecord(value.card) ||
-    typeof value.card.brand !== "string" ||
-    typeof value.card.last4 !== "string" ||
-    typeof value.card.country !== "string" ||
-    (typeof value.description !== "string" && value.description !== null)
-  ) {
+  if (!isRecord(value) || !isRecord(value.customer) || !isRecord(value.card)) {
     return false;
   }
 
-  return true;
+  return (
+    isNonEmptyString(value.id) &&
+    (value.type === "payment" || value.type === "refund") &&
+    (value.parentId === null || isNonEmptyString(value.parentId)) &&
+    isNonEmptyString(value.status) &&
+    typeof value.amount === "string" &&
+    /^[1-9]\d*$/.test(value.amount) &&
+    typeof value.fee === "string" &&
+    /^\d+$/.test(value.fee) &&
+    isNonEmptyString(value.currency) &&
+    typeof value.createdAt === "string" &&
+    Number.isFinite(Date.parse(value.createdAt)) &&
+    isNonEmptyString(value.orderId) &&
+    isNonEmptyString(value.customer.name) &&
+    isNonEmptyString(value.customer.email) &&
+    isNonEmptyString(value.customer.country) &&
+    isNonEmptyString(value.card.brand) &&
+    isNonEmptyString(value.card.last4) &&
+    isNonEmptyString(value.card.country) &&
+    (typeof value.description === "string" || value.description === null)
+  );
 };
 
-const isPersistedStore = (value: unknown): value is PersistedStore => {
-  if (
-    !isRecord(value) ||
-    value.version !== storageVersion ||
-    !Array.isArray(value.transactions) ||
-    value.transactions.length === 0 ||
-    !value.transactions.every(isTransaction) ||
-    !Number.isSafeInteger(value.nextRefundId) ||
-    Number(value.nextRefundId) < 1 ||
-    !Number.isSafeInteger(value.nextGeneratedId) ||
-    Number(value.nextGeneratedId) < 1
-  ) {
-    return false;
+const isTransactionList = (value: unknown): value is Transaction[] => {
+  if (!Array.isArray(value) || value.length === 0) return false;
+
+  const ids = new Set<string>();
+  const validTransactions: Transaction[] = [];
+
+  for (const item of value) {
+    if (!isTransaction(item) || ids.has(item.id)) return false;
+    ids.add(item.id);
+    validTransactions.push(item);
   }
 
-  const ids = new Set(value.transactions.map((transaction) => transaction.id));
-  return ids.size === value.transactions.length;
+  const transactionsById = new Map(
+    validTransactions.map((transaction) => [transaction.id, transaction]),
+  );
+
+  return validTransactions.every(
+    (transaction) =>
+      transaction.type === "payment"
+        ? transaction.parentId === null
+        : transaction.parentId !== null &&
+          transactionsById.get(transaction.parentId)?.type === "payment",
+  );
+};
+
+const getNextIdForPrefix = (
+  transactions: Transaction[],
+  prefix: string,
+): number | null => {
+  let nextId = 1;
+
+  for (const transaction of transactions) {
+    if (!transaction.id.startsWith(prefix)) continue;
+
+    const suffix = transaction.id.slice(prefix.length);
+    if (!/^\d+$/.test(suffix)) continue;
+
+    const sequence = Number(suffix);
+    if (!Number.isSafeInteger(sequence) || sequence >= Number.MAX_SAFE_INTEGER) {
+      return null;
+    }
+
+    nextId = Math.max(nextId, sequence + 1);
+  }
+
+  return nextId;
+};
+
+const getNextCounterValue = (
+  current: number,
+  id: string,
+  prefix: string,
+): number => {
+  if (!id.startsWith(prefix)) return current;
+
+  const suffix = id.slice(prefix.length);
+  if (!/^\d+$/.test(suffix)) return current;
+
+  const sequence = Number(suffix);
+  if (!Number.isSafeInteger(sequence) || sequence >= Number.MAX_SAFE_INTEGER) {
+    return current;
+  }
+
+  return Math.max(current, sequence + 1);
 };
 
 const getStorage = (): Storage | null => {
   try {
-    return typeof window === "undefined" ? null : window.localStorage;
-  } catch {
+    return globalThis.localStorage ?? null;
+  } catch (error) {
+    console.warn("[transactionStore] Could not access localStorage.", error);
     return null;
   }
 };
 
-const getNextId = (items: Transaction[], prefix: string): number => {
-  const pattern = new RegExp(`^${prefix}(\\d+)$`);
-  let maximum = 0;
+const readPersistedStore = (): PersistedTransactionStore | null => {
+  const storage = getStorage();
 
-  for (const transaction of items) {
-    const match = pattern.exec(transaction.id);
-    if (!match) continue;
+  if (!storage) return null;
 
-    const value = Number(match[1]);
-    if (Number.isSafeInteger(value)) maximum = Math.max(maximum, value);
-  }
-
-  return maximum + 1;
-};
-
-const readPersistedStore = (): PersistedStore | null => {
+  let savedData: string | null;
   try {
-    const serialized = getStorage()?.getItem(storageKey);
-    if (!serialized) return null;
-
-    const value: unknown = JSON.parse(serialized);
-    return isPersistedStore(value) ? value : null;
-  } catch {
+    savedData = storage.getItem(STORAGE_KEY);
+  } catch (error) {
+    console.warn("[transactionStore] Could not read saved transactions.", error);
     return null;
   }
-};
 
-const persistStore = (state: PersistedStore): void => {
+  if (savedData === null) return null;
+
   try {
-    getStorage()?.setItem(storageKey, JSON.stringify(state));
-  } catch {
-    // Keep the in-memory store usable when storage is blocked or full.
-  }
-};
+    const parsed: unknown = JSON.parse(savedData);
+    if (!isRecord(parsed)) {
+      console.warn(
+        "[transactionStore] Ignoring invalid saved transaction data.",
+      );
+      return null;
+    }
 
-const initializeStore = (): PersistedStore => {
-  const saved = readPersistedStore();
+    const savedNextRefundId = parsed.nextRefundId;
+    const savedNextGeneratedId = parsed.nextGeneratedId;
 
-  if (saved) {
+    if (
+      parsed.version !== STORE_VERSION ||
+      !isTransactionList(parsed.transactions) ||
+      !isPositiveSafeInteger(savedNextRefundId) ||
+      !isPositiveSafeInteger(savedNextGeneratedId)
+    ) {
+      console.warn(
+        "[transactionStore] Ignoring invalid saved transaction data.",
+      );
+      return null;
+    }
+
+    const nextRefundId = getNextIdForPrefix(parsed.transactions, "refund_");
+    const nextGeneratedId = getNextIdForPrefix(
+      parsed.transactions,
+      "generated_txn_",
+    );
+
+    if (nextRefundId === null || nextGeneratedId === null) {
+      console.warn(
+        "[transactionStore] Ignoring saved data with invalid transaction IDs.",
+      );
+      return null;
+    }
+
     return {
-      ...saved,
-      nextRefundId: Math.max(
-        saved.nextRefundId,
-        getNextId(saved.transactions, "refund_"),
-      ),
+      version: STORE_VERSION,
+      transactions: parsed.transactions,
+      nextRefundId: Math.max(savedNextRefundId, nextRefundId),
       nextGeneratedId: Math.max(
-        saved.nextGeneratedId,
-        getNextId(saved.transactions, "generated_txn_"),
+        savedNextGeneratedId,
+        nextGeneratedId,
       ),
     };
+  } catch (error) {
+    console.warn("[transactionStore] Could not parse saved transactions.", error);
+    return null;
   }
-
-  const transactions = generateTransactions(3000);
-  const state: PersistedStore = {
-    version: storageVersion,
-    transactions,
-    nextRefundId: getNextId(transactions, "refund_"),
-    nextGeneratedId: getNextId(transactions, "generated_txn_"),
-  };
-  persistStore(state);
-  return state;
 };
 
-const initialState = initializeStore();
-let transactions: Transaction[] = initialState.transactions;
-let nextRefundId = initialState.nextRefundId;
-let nextGeneratedId = initialState.nextGeneratedId;
+let transactions: Transaction[];
+let nextRefundId = 1;
+let nextGeneratedId = 1;
+let automaticGenerationTimer: ReturnType<typeof setTimeout> | null = null;
 
-const persistCurrentStore = (): void => {
-  persistStore({
-    version: storageVersion,
+const persistStore = (): void => {
+  const storage = getStorage();
+  if (!storage) return;
+
+  const state: PersistedTransactionStore = {
+    version: STORE_VERSION,
     transactions,
     nextRefundId,
     nextGeneratedId,
-  });
+  };
+
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (error) {
+    console.warn("[transactionStore] Could not save transactions.", error);
+  }
 };
+
+const savedStore = readPersistedStore();
+
+if (savedStore) {
+  transactions = savedStore.transactions;
+  nextRefundId = savedStore.nextRefundId;
+  nextGeneratedId = savedStore.nextGeneratedId;
+} else {
+  transactions = generateTransactions(3000);
+  persistStore();
+}
 
 // Return all transactions
 export const getTransactions = (): Transaction[] => {
@@ -184,8 +258,6 @@ export const getRefundableAmount = (paymentId: string): bigint => {
   return remaining > 0n ? remaining : 0n;
 };
 
-let automaticGenerationTimer: ReturnType<typeof setTimeout> | null = null;
-
 const getAutomaticGenerationDelay = (): number =>
   5_000 + Math.random() * 10_000;
 
@@ -220,9 +292,9 @@ export const startAutomaticTransactionGeneration = (): void => {
 export const resetTransactionStore = (): void => {
   stopAutomaticTransactionGeneration();
   transactions = generateTransactions(3000);
-  nextRefundId = getNextId(transactions, "refund_");
-  nextGeneratedId = getNextId(transactions, "generated_txn_");
-  persistCurrentStore();
+  nextRefundId = 1;
+  nextGeneratedId = 1;
+  persistStore();
 };
 
 export const createRefund = (
@@ -308,8 +380,22 @@ export const updateRefundStatus = (
 
 // Add a new transaction
 export const addTransaction = (transaction: Transaction): void => {
+  if (transactions.some((item) => item.id === transaction.id)) {
+    throw new Error(`Transaction ID already exists: ${transaction.id}`);
+  }
+
   transactions = [transaction, ...transactions];
-  persistCurrentStore();
+  nextRefundId = getNextCounterValue(
+    nextRefundId,
+    transaction.id,
+    "refund_",
+  );
+  nextGeneratedId = getNextCounterValue(
+    nextGeneratedId,
+    transaction.id,
+    "generated_txn_",
+  );
+  persistStore();
 };
 
 // Update an existing transaction
@@ -317,8 +403,10 @@ export const updateTransaction = (
   id: string,
   updates: Partial<Transaction>,
 ): void => {
+  if (!transactions.some((transaction) => transaction.id === id)) return;
+
   transactions = transactions.map((transaction) =>
     transaction.id === id ? { ...transaction, ...updates } : transaction,
   );
-  persistCurrentStore();
+  persistStore();
 };

@@ -1,8 +1,154 @@
 import { generateTransactions } from "./transactionGenerator";
 import type { Transaction } from "../types/transactions";
 
-// Generate 3,000 transactions when the app starts
-let transactions: Transaction[] = generateTransactions(3000);
+const storageKey = "yekpay-mock-transaction-store:v1";
+const storageVersion = 1;
+
+interface PersistedStore {
+  version: number;
+  transactions: Transaction[];
+  nextRefundId: number;
+  nextGeneratedId: number;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const isTransaction = (value: unknown): value is Transaction => {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    value.id.length === 0 ||
+    (value.type !== "payment" && value.type !== "refund") ||
+    (value.parentId !== null && typeof value.parentId !== "string") ||
+    typeof value.status !== "string" ||
+    typeof value.amount !== "string" ||
+    !/^\d+$/.test(value.amount) ||
+    typeof value.fee !== "string" ||
+    !/^\d+$/.test(value.fee) ||
+    typeof value.currency !== "string" ||
+    typeof value.createdAt !== "string" ||
+    !Number.isFinite(Date.parse(value.createdAt)) ||
+    typeof value.orderId !== "string" ||
+    !isRecord(value.customer) ||
+    typeof value.customer.name !== "string" ||
+    typeof value.customer.email !== "string" ||
+    typeof value.customer.country !== "string" ||
+    !isRecord(value.card) ||
+    typeof value.card.brand !== "string" ||
+    typeof value.card.last4 !== "string" ||
+    typeof value.card.country !== "string" ||
+    (typeof value.description !== "string" && value.description !== null)
+  ) {
+    return false;
+  }
+
+  return true;
+};
+
+const isPersistedStore = (value: unknown): value is PersistedStore => {
+  if (
+    !isRecord(value) ||
+    value.version !== storageVersion ||
+    !Array.isArray(value.transactions) ||
+    value.transactions.length === 0 ||
+    !value.transactions.every(isTransaction) ||
+    !Number.isSafeInteger(value.nextRefundId) ||
+    Number(value.nextRefundId) < 1 ||
+    !Number.isSafeInteger(value.nextGeneratedId) ||
+    Number(value.nextGeneratedId) < 1
+  ) {
+    return false;
+  }
+
+  const ids = new Set(value.transactions.map((transaction) => transaction.id));
+  return ids.size === value.transactions.length;
+};
+
+const getStorage = (): Storage | null => {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+};
+
+const getNextId = (items: Transaction[], prefix: string): number => {
+  const pattern = new RegExp(`^${prefix}(\\d+)$`);
+  let maximum = 0;
+
+  for (const transaction of items) {
+    const match = pattern.exec(transaction.id);
+    if (!match) continue;
+
+    const value = Number(match[1]);
+    if (Number.isSafeInteger(value)) maximum = Math.max(maximum, value);
+  }
+
+  return maximum + 1;
+};
+
+const readPersistedStore = (): PersistedStore | null => {
+  try {
+    const serialized = getStorage()?.getItem(storageKey);
+    if (!serialized) return null;
+
+    const value: unknown = JSON.parse(serialized);
+    return isPersistedStore(value) ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+const persistStore = (state: PersistedStore): void => {
+  try {
+    getStorage()?.setItem(storageKey, JSON.stringify(state));
+  } catch {
+    // Keep the in-memory store usable when storage is blocked or full.
+  }
+};
+
+const initializeStore = (): PersistedStore => {
+  const saved = readPersistedStore();
+
+  if (saved) {
+    return {
+      ...saved,
+      nextRefundId: Math.max(
+        saved.nextRefundId,
+        getNextId(saved.transactions, "refund_"),
+      ),
+      nextGeneratedId: Math.max(
+        saved.nextGeneratedId,
+        getNextId(saved.transactions, "generated_txn_"),
+      ),
+    };
+  }
+
+  const transactions = generateTransactions(3000);
+  const state: PersistedStore = {
+    version: storageVersion,
+    transactions,
+    nextRefundId: getNextId(transactions, "refund_"),
+    nextGeneratedId: getNextId(transactions, "generated_txn_"),
+  };
+  persistStore(state);
+  return state;
+};
+
+const initialState = initializeStore();
+let transactions: Transaction[] = initialState.transactions;
+let nextRefundId = initialState.nextRefundId;
+let nextGeneratedId = initialState.nextGeneratedId;
+
+const persistCurrentStore = (): void => {
+  persistStore({
+    version: storageVersion,
+    transactions,
+    nextRefundId,
+    nextGeneratedId,
+  });
+};
 
 // Return all transactions
 export const getTransactions = (): Transaction[] => {
@@ -38,8 +184,6 @@ export const getRefundableAmount = (paymentId: string): bigint => {
   return remaining > 0n ? remaining : 0n;
 };
 
-let nextRefundId = 1;
-let nextGeneratedId = 1;
 let automaticGenerationTimer: ReturnType<typeof setTimeout> | null = null;
 
 const getAutomaticGenerationDelay = (): number =>
@@ -76,8 +220,9 @@ export const startAutomaticTransactionGeneration = (): void => {
 export const resetTransactionStore = (): void => {
   stopAutomaticTransactionGeneration();
   transactions = generateTransactions(3000);
-  nextRefundId = 1;
-  nextGeneratedId = 1;
+  nextRefundId = getNextId(transactions, "refund_");
+  nextGeneratedId = getNextId(transactions, "generated_txn_");
+  persistCurrentStore();
 };
 
 export const createRefund = (
@@ -164,6 +309,7 @@ export const updateRefundStatus = (
 // Add a new transaction
 export const addTransaction = (transaction: Transaction): void => {
   transactions = [transaction, ...transactions];
+  persistCurrentStore();
 };
 
 // Update an existing transaction
@@ -174,4 +320,5 @@ export const updateTransaction = (
   transactions = transactions.map((transaction) =>
     transaction.id === id ? { ...transaction, ...updates } : transaction,
   );
+  persistCurrentStore();
 };

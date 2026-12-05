@@ -293,12 +293,13 @@ export const handlers = [
 
     const refundableAmount = getRefundableAmount(paymentId);
 
-    if (refundableAmount === 0n || BigInt(body.amount) > refundableAmount) {
+    if (refundableAmount === 0n) {
+      return HttpResponse.json({ code: "NOT_REFUNDABLE" }, { status: 422 });
+    }
+
+    if (BigInt(body.amount) > refundableAmount) {
       return HttpResponse.json(
-        {
-          message:
-            "Payment is not refundable or amount exceeds refundable balance",
-        },
+        { code: "AMOUNT_EXCEEDS_REFUNDABLE" },
         { status: 422 },
       );
     }

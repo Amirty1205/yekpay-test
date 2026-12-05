@@ -81,7 +81,8 @@ interface PaginationResponse {
 }
 
 interface ErrorResponse {
-  message: string;
+  message?: string;
+  code?: string;
 }
 
 const apiUrl = "http://localhost";
@@ -293,7 +294,19 @@ describe("MSW transaction handlers", () => {
       const body = await readJson<ErrorResponse>(response);
 
       expect(response.status).toBe(422);
-      expect(body.message).toContain("exceeds refundable balance");
+      expect(body.code).toBe("AMOUNT_EXCEEDS_REFUNDABLE");
+    });
+
+    it("returns 422 when the payment is not refundable", async () => {
+      const response = await postJson(
+        "/api/v1/transactions/payment_2/refunds",
+        { amount: "1000", reason: "Pending payment" },
+        "not-refundable",
+      );
+      const body = await readJson<ErrorResponse>(response);
+
+      expect(response.status).toBe(422);
+      expect(body.code).toBe("NOT_REFUNDABLE");
     });
 
     it("returns the original refund for a repeated idempotency key", async () => {
@@ -449,6 +462,52 @@ describe("MSW transaction handlers", () => {
       expect(refunds[0].status).toBe("pending");
 
       expect(store.getRefundableAmount("payment_1")).toBe(4000n);
+    });
+
+    it("creates only one refund for simultaneous requests with the same idempotency key", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+
+      const createRequest = () =>
+        fetch(`${apiUrl}/api/v1/transactions/payment_1/refunds`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": "concurrent-same-key",
+          },
+          body: JSON.stringify({
+            amount: "3000",
+            reason: "Concurrent idempotency test",
+          }),
+        });
+
+      const firstRequest = createRequest();
+      const secondRequest = createRequest();
+
+      await vi.advanceTimersByTimeAsync(8_000);
+
+      const [firstResponse, secondResponse] = await Promise.all([
+        firstRequest,
+        secondRequest,
+      ]);
+
+      const firstBody = await readJson<Transaction>(firstResponse);
+      const secondBody = await readJson<Transaction>(secondResponse);
+
+      expect(firstResponse.status).toBe(201);
+      expect(secondResponse.status).toBe(201);
+      expect(firstBody).toEqual(secondBody);
+
+      const refunds = store
+        .getTransactions()
+        .filter(
+          (transaction) =>
+            transaction.type === "refund" &&
+            transaction.parentId === "payment_1",
+        );
+
+      expect(refunds).toHaveLength(1);
+      expect(store.getRefundableAmount("payment_1")).toBe(7000n);
     });
 
     it("marks a payment refunded after a successful full refund", async () => {

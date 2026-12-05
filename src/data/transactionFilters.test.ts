@@ -132,4 +132,20 @@ describe("filterTransactions", () => {
 
     expect(transactions).toEqual(original);
   });
+
+  it("includes a transaction exactly at the from boundary", () => {
+    const result = filterTransactions(transactions, {
+      from: "2026-12-04T12:00:00.000Z",
+    });
+
+    expect(result.map((transaction) => transaction.id)).toContain("2");
+  });
+
+  it("excludes a transaction exactly at the to boundary", () => {
+    const result = filterTransactions(transactions, {
+      to: "2026-12-04T12:00:00.000Z",
+    });
+
+    expect(result.map((transaction) => transaction.id)).toEqual(["1"]);
+  });
 });

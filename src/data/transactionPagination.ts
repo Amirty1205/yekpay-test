@@ -16,8 +16,16 @@ export const paginateTransactions = (
   transactions: Transaction[],
   options: PaginationOptions,
 ): PaginationResult => {
-  const page = Math.max(1, Math.floor(options.page ?? 1));
-  const size = Math.min(100, Math.max(1, Math.floor(options.size ?? 50)));
+  const requestedPage = options.page ?? 1;
+  const requestedSize = options.size ?? 50;
+
+  const page = Number.isFinite(requestedPage)
+    ? Math.max(1, Math.floor(requestedPage))
+    : 1;
+
+  const size = Number.isFinite(requestedSize)
+    ? Math.min(100, Math.max(1, Math.floor(requestedSize)))
+    : 50;
 
   const startIndex = (page - 1) * size;
   const data = transactions.slice(startIndex, startIndex + size);

@@ -17,15 +17,17 @@ const currencies: Currency[] = [
   "KWD",
 ];
 
-const statuses: TransactionStatus[] = [
+const initialStatuses: TransactionStatus[] = [
   "succeeded",
   "succeeded",
   "succeeded",
-  "pending",
+  "succeeded",
+  "succeeded",
+  "succeeded",
+  "succeeded",
+  "succeeded",
+  "succeeded",
   "failed",
-  "refunded",
-  "partially_refunded",
-  "under_review",
 ];
 
 const customers: Customer[] = [
@@ -114,7 +116,7 @@ export const generateTransactions = (
       id: `txn_${index + 1}`,
       type: "payment" as const,
       parentId: null,
-      status: randomItem(statuses),
+      status: randomItem(initialStatuses),
       amount,
       fee,
       currency,

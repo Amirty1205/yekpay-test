@@ -38,21 +38,14 @@ describe("generateTransactions", () => {
     }
   });
 
-  it("generates valid currencies and statuses", () => {
+  it("generates valid currencies and only terminal initial payment statuses", () => {
     const transactions = generateTransactions(1000);
 
     const validCurrencies = [
       "EUR", "USD", "GBP", "AED", "TRY", "JPY", "KWD",
     ];
 
-    const validStatuses = [
-      "succeeded",
-      "pending",
-      "failed",
-      "refunded",
-      "partially_refunded",
-      "under_review",
-    ];
+    const validStatuses = ["succeeded", "failed"];
 
     for (const transaction of transactions) {
       expect(validCurrencies).toContain(transaction.currency);

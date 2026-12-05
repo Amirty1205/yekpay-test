@@ -106,16 +106,18 @@ describe("transactionStore", () => {
     expect(store.getTransactions()).toContainEqual(generatedTransaction);
   });
 
-  it("notifies dashboard and currency-total subscribers about new payments", () => {
+  it("notifies dashboard and currency totals when generated payment status changes", () => {
     let dashboardRefreshes = 0;
+    const changeTypes: string[] = [];
     let totals: ReturnType<typeof calculateCurrencyTotals> = [];
-    const unsubscribeDashboard = store.subscribeToTransactionStore(() => {
+    const unsubscribeDashboard = store.subscribeToTransactionStore((change) => {
+      changeTypes.push(change.type);
       dashboardRefreshes += 1;
     });
     const unsubscribeCurrencyTotals = store.subscribeToTransactionStore(
-      (transactions) => {
+      (change) => {
         totals = calculateCurrencyTotals(
-          filterTehranDayTransactions(transactions, "2026-12-06"),
+          filterTehranDayTransactions(change.snapshot, "2026-12-06"),
         );
       },
     );
@@ -124,17 +126,24 @@ describe("transactionStore", () => {
       id: "generated_txn_1",
       amount: "12000",
       createdAt: getTehranMidnightIso("2026-12-06")!,
+      status: "pending",
     };
 
     store.addTransaction(generatedPayment);
 
     expect(dashboardRefreshes).toBe(1);
+    expect(totals).toEqual([]);
+
+    store.updateTransaction(generatedPayment.id, { status: "succeeded" });
+
     expect(totals).toEqual([{ code: "USD", amount: "12000", count: 1 }]);
+    expect(dashboardRefreshes).toBe(2);
+    expect(changeTypes).toEqual(["added", "updated"]);
 
     unsubscribeDashboard();
     unsubscribeCurrencyTotals();
     store.addTransaction({ ...generatedPayment, id: "generated_txn_2" });
-    expect(dashboardRefreshes).toBe(1);
+    expect(dashboardRefreshes).toBe(2);
   });
 
   it("persists the replacement dataset after a store reset", async () => {
@@ -229,13 +238,11 @@ describe("transactionStore", () => {
     expect(store.getTransactions()).toEqual([mockPayment]);
   });
 
-  it("generates one payment per 5-15 second delay and persists it", async () => {
-    store.addTransaction({ ...mockPayment, id: "generated_txn_1" });
-    await reloadStore();
-
+  it("keeps generation delays in range and prevents duplicate timers", async () => {
     vi.useFakeTimers();
     const random = vi
       .spyOn(Math, "random")
+      .mockReturnValueOnce(0)
       .mockReturnValueOnce(0)
       .mockReturnValueOnce(0.999999)
       .mockReturnValue(0);
@@ -252,36 +259,113 @@ describe("transactionStore", () => {
     await vi.advanceTimersByTimeAsync(5_000);
 
     const transactions = store.getTransactions();
-    const ids = transactions.map((transaction) => transaction.id);
 
     expect(transactions).toHaveLength(initialCount + 1);
-    expect(ids).toContain("generated_txn_2");
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(vi.getTimerCount()).toBe(1);
-    const nextDelay = Number(timeout.mock.calls[1]?.[1]);
+    expect(transactions[0]?.id).toBe("generated_txn_1");
+    expect(transactions[0]?.status).toBe("pending");
+    expect(vi.getTimerCount()).toBe(2);
+    expect(Number(timeout.mock.calls[1]?.[1])).toBe(3_000);
+
+    const nextDelay = Number(timeout.mock.calls[2]?.[1]);
     expect(nextDelay).toBeGreaterThanOrEqual(5_000);
-    expect(nextDelay).toBeLessThan(15_000);
+    expect(nextDelay).toBeLessThanOrEqual(15_000);
+
+    store.startAutomaticTransactionGeneration();
+    expect(vi.getTimerCount()).toBe(2);
 
     await vi.advanceTimersByTimeAsync(Math.ceil(nextDelay));
-    expect(store.getTransactions()).toHaveLength(initialCount + 2);
-    const generatedTransactions = store
+    const generatedPayments = store
       .getTransactions()
       .filter((transaction) => transaction.id.startsWith("generated_txn_"));
-    expect(generatedTransactions).toHaveLength(3);
+    expect(store.getTransactions()).toHaveLength(initialCount + 2);
+    expect(generatedPayments).toHaveLength(2);
     expect(
-      new Set(generatedTransactions.map((transaction) => transaction.orderId))
-        .size,
-    ).toBe(3);
+      new Set(generatedPayments.map((transaction) => transaction.id)).size,
+    ).toBe(2);
+    expect(
+      new Set(generatedPayments.map((transaction) => transaction.orderId)).size,
+    ).toBe(2);
     expect(random).toHaveBeenCalled();
 
-    const savedTransactions = store.getTransactions();
+    store.stopAutomaticTransactionGeneration();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("persists pending generated payments and resumes their terminal transition", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+
+    store.startAutomaticTransactionGeneration();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    const pending = store
+      .getTransactions()
+      .find((transaction) => transaction.id === "generated_txn_1");
+    expect(pending?.status).toBe("pending");
+    expect(JSON.parse(storageData.get(storageKey) ?? "{}")).toMatchObject({
+      transactions: expect.arrayContaining([
+        expect.objectContaining({ id: "generated_txn_1", status: "pending" }),
+      ]),
+    });
+
     store.stopAutomaticTransactionGeneration();
     await reloadStore();
-
-    expect(store.getTransactions()).toEqual(savedTransactions);
     expect(
-      new Set(store.getTransactions().map((transaction) => transaction.id)).size,
-    ).toBe(store.getTransactions().length);
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === "generated_txn_1")?.status,
+    ).toBe("pending");
+
+    const timeout = vi.spyOn(globalThis, "setTimeout");
+    store.startAutomaticTransactionGeneration();
+    expect(Number(timeout.mock.calls[0]?.[1])).toBe(5_500);
+    await vi.advanceTimersByTimeAsync(5_500);
+
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === "generated_txn_1")?.status,
+    ).toBe("succeeded");
+    expect(JSON.parse(storageData.get(storageKey) ?? "{}")).toMatchObject({
+      transactions: expect.arrayContaining([
+        expect.objectContaining({ id: "generated_txn_1", status: "succeeded" }),
+      ]),
+    });
+
+    store.stopAutomaticTransactionGeneration();
+    await reloadStore();
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === "generated_txn_1")?.status,
+    ).toBe("succeeded");
+  });
+
+  it("persists an automatically generated payment that resolves as failed", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.95);
+
+    store.startAutomaticTransactionGeneration();
+    await vi.advanceTimersByTimeAsync(22_250);
+
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === "generated_txn_1")?.status,
+    ).toBe("failed");
+    expect(JSON.parse(storageData.get(storageKey) ?? "{}")).toMatchObject({
+      transactions: expect.arrayContaining([
+        expect.objectContaining({ id: "generated_txn_1", status: "failed" }),
+      ]),
+    });
+
+    store.stopAutomaticTransactionGeneration();
+    await reloadStore();
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === "generated_txn_1")?.status,
+    ).toBe("failed");
   });
 
   it("rejects duplicate transaction IDs", () => {

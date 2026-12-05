@@ -1,6 +1,7 @@
 
 import { Navigate, Outlet, Route, Routes, useMatch } from "react-router-dom";
 import OverviewHeader from './components/OverviewHeader/OverviewHeader';
+import DevelopmentControlPanel from './components/DevelopmentControlPanel/DevelopmentControlPanel';
 import TransactionRoute from './components/TransactionRoute/TransactionRoute';
 import TransactionsSection from './components/TransactionsSection/TransactionsSection';
 
@@ -10,6 +11,7 @@ function TransactionsLayout() {
   return (
     <main>
       <OverviewHeader />
+      {import.meta.env.DEV && <DevelopmentControlPanel />}
       <div hidden={isDetailsRoute}>
         <TransactionsSection />
       </div>

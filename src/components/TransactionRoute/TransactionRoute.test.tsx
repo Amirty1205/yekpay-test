@@ -1,8 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Transaction, TransactionDetails } from "../../types/transactions";
 import { TransactionRouteView } from "./TransactionRoute";
+import {
+  beginTransactionRefresh,
+  fetchTransactionDetails,
+} from "./transactionRefresh";
 
 const payment: Transaction = {
   id: "payment_1",
@@ -51,10 +55,19 @@ const renderView = (
     | { kind: "found"; transaction: TransactionDetails }
     | { kind: "notFound" }
     | { kind: "error" },
+  options: {
+    onRefresh?: () => void;
+    isRefreshing?: boolean;
+    refreshError?: string | null;
+  } = {},
 ): string =>
   renderToStaticMarkup(
     <MemoryRouter>
-      <TransactionRouteView state={state} onRetry={() => undefined} />
+      <TransactionRouteView
+        state={state}
+        onRetry={() => undefined}
+        {...options}
+      />
     </MemoryRouter>,
   );
 
@@ -97,7 +110,19 @@ describe("TransactionRouteView", () => {
     });
 
     expect(markup).toContain("تاریخچه بازپرداخت");
+    expect(markup).toContain('aria-label="به‌روزرسانی تاریخچه بازپرداخت"');
     expect(markup).toContain("برای این تراکنش بازپرداختی ثبت نشده است.");
+  });
+
+  it("renders a disabled refresh control and loading state while refreshing", () => {
+    const markup = renderView(
+      { kind: "found", transaction: details() },
+      { isRefreshing: true },
+    );
+
+    expect(markup).toContain('aria-busy="true"');
+    expect(markup).toContain("disabled=\"\"");
+    expect(markup).toContain("در حال به‌روزرسانی اطلاعات تراکنش...");
   });
 
   it("does not show refund history for a refund transaction without refunds", () => {
@@ -150,5 +175,82 @@ describe("TransactionRouteView", () => {
       "تراکنشی با این شناسه وجود ندارد.",
     );
     expect(renderView({ kind: "error" })).toContain("تلاش دوباره");
+  });
+});
+
+describe("transaction detail refresh", () => {
+  it("loads and displays the latest transaction and refund history", async () => {
+    const latestDetails = details({
+      status: "partially_refunded",
+      refunds: [
+        {
+          ...refund("refund_latest", "2500"),
+          status: "succeeded",
+        },
+      ],
+    });
+    const fetchRequest = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify(latestDetails), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+    const controller = new AbortController();
+
+    const result = await fetchTransactionDetails(
+      payment.id,
+      controller.signal,
+      fetchRequest,
+    );
+
+    expect(fetchRequest).toHaveBeenCalledWith(
+      "/api/v1/transactions/payment_1",
+      { signal: controller.signal },
+    );
+    expect(result).toEqual({ kind: "found", transaction: latestDetails });
+    if (result.kind !== "found") throw new Error("Expected refreshed details");
+
+    const markup = renderView({ kind: "found", transaction: result.transaction });
+    expect(markup).toContain("refund_latest");
+    expect(markup).toContain("موفق");
+    expect(markup).toContain("۹۸٫۴۵ USD");
+  });
+
+  it("preserves displayed details and exposes an error when refresh fails", async () => {
+    const displayedDetails = details({
+      refunds: [refund("refund_existing", "1000")],
+    });
+    const fetchRequest = vi.fn<typeof fetch>(
+      async () => new Response("server error", { status: 500 }),
+    );
+    const result = await fetchTransactionDetails(
+      payment.id,
+      new AbortController().signal,
+      fetchRequest,
+    );
+
+    expect(result).toEqual({ kind: "httpError" });
+    const markup = renderView(
+      { kind: "found", transaction: displayedDetails },
+      {
+        refreshError: "به‌روزرسانی ناموفق بود؛ اطلاعات فعلی حفظ شد.",
+      },
+    );
+    expect(markup).toContain("refund_existing");
+    expect(markup).toContain("به‌روزرسانی ناموفق بود؛ اطلاعات فعلی حفظ شد.");
+  });
+
+  it("prevents duplicate refreshes while a request is in flight", () => {
+    const inFlight = { current: false };
+    const onStart = vi.fn();
+
+    expect(beginTransactionRefresh(inFlight, onStart)).toBe(true);
+    expect(beginTransactionRefresh(inFlight, onStart)).toBe(false);
+    expect(onStart).toHaveBeenCalledTimes(1);
+
+    inFlight.current = false;
+    expect(beginTransactionRefresh(inFlight, onStart)).toBe(true);
+    expect(onStart).toHaveBeenCalledTimes(2);
   });
 });

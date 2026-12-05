@@ -1,16 +1,95 @@
 
+import { useState } from 'react';
+import { Search, SlidersHorizontal, X } from 'lucide-react';
 import styles from './TransactionsSection.module.css';
 
 function TransactionsSection() {
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+
   return (
     <section className={styles.section}>
-      <div className={styles.filterPanel}>
-        {/* Search and filters will go here */}
-      </div>
+      <aside className={styles.filterPanel}>
+        <div className={styles.desktopSearch}>
+          <Search size={18} />
+          <input
+            type="search"
+            placeholder="جستجوی تراکنش..."
+            aria-label="جستجوی تراکنش"
+          />
+        </div>
+
+        <div className={styles.filters}>
+          {/* Date and status filters will go here */}
+        </div>
+      </aside>
 
       <div className={styles.transactionList}>
-        {/* Transactions will go here */}
+        <div className={styles.mobileToolbar}>
+          {searchOpen ? (
+            <div className={styles.mobileSearch}>
+              <input
+                autoFocus
+                type="search"
+                placeholder="جستجوی تراکنش..."
+                aria-label="جستجوی تراکنش"
+              />
+              <button
+                type="button"
+                onClick={() => setSearchOpen(false)}
+                aria-label="بستن جستجو"
+              >
+                <X size={20} />
+              </button>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                aria-label="جستجو"
+              >
+                <Search size={20} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFilterSheetOpen(true)}
+              >
+                <SlidersHorizontal size={18} />
+                فیلترها
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Transaction list will go here */}
       </div>
+
+      {filterSheetOpen && (
+        <div
+          className={styles.overlay}
+          onClick={() => setFilterSheetOpen(false)}
+        >
+          <div
+            className={styles.filterSheet}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className={styles.sheetHeader}>
+              <h2>فیلتر تراکنش‌ها</h2>
+              <button
+                type="button"
+                onClick={() => setFilterSheetOpen(false)}
+                aria-label="بستن فیلترها"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Filter controls will go here */}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

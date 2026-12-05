@@ -8,6 +8,9 @@ const currencyFractionDigits: Record<string, number> = {
   KWD: 3,
 };
 
+export const getCurrencyFractionDigits = (currency: string): number =>
+  currencyFractionDigits[currency] ?? 2;
+
 const statusLabels: Record<string, string> = {
   succeeded: "موفق",
   pending: "در انتظار",
@@ -40,7 +43,7 @@ export const formatMoney = (amount: string, currency: string): string => {
     return `${amount} ${currency}`.trim();
   }
 
-  const fractionDigits = currencyFractionDigits[currency] ?? 2;
+  const fractionDigits = getCurrencyFractionDigits(currency);
   const minorUnits = BigInt(amount);
   const absoluteMinorUnits = minorUnits < 0n ? -minorUnits : minorUnits;
   const divisor = 10n ** BigInt(fractionDigits);

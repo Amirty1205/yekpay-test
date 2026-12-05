@@ -33,6 +33,7 @@
 - `2026-12-05` — پیاده‌سازی چیدمان واکنش‌گرای بخش تراکنش‌ها: در موبایل به شکل یک شیت با ارتفاع اولیه حدود ۵۸ درصد viewport و در دسکتاپ به شکل دو ستون شامل پنل فیلتر در سمت چپ و فهرست تراکنش‌ها در سمت راست.
 - `2026-12-05` — تنظیم موقعیت و ابعاد شیت موبایل برای حفظ فضای قابل مشاهده بخش Overview و اصلاح ترتیب ستون‌های دسکتاپ با استفاده از جای‌گذاری صریح Grid، بدون تغییر جهت کلی سند RTL.
 - `2026-12-05` — پیاده‌سازی نوار ابزار اولیه بخش تراکنش‌ها: باز و بسته شدن ورودی جست‌وجو در موبایل، دکمه نمایش فیلترها، شیت پایین فیلترها و ورودی جست‌وجوی ثابت در پنل دسکتاپ.
+- `2026-12-05T23:26:34+03:30` — پیاده‌سازی فرم بازپرداخت در صفحه جزئیات تراکنش: بازپرداخت کامل و جزئی، ثبت دلیل و تأیید پیش از ارسال، محاسبه موجودی با واحدهای خرد صحیح ارز و رزرو مبالغ بازپرداخت‌های در انتظار/موفق. درخواست‌ها از API موجود با `Idempotency-Key` ارسال می‌شوند؛ کلید و بدنه در تلاش مجدد پس از timeout یا خطای شبکه حفظ می‌شوند. پاسخ‌های 409، 422، 429، 500 و 504 و به‌روزرسانی تاریخچه/مانده مدیریت شدند. ۹۱ تست در ۱۰ فایل، بررسی TypeScript و build موفق بودند؛ lint با هشدار قبلی Service Worker موفق بود. آزمایش مرورگر پس از timeout، تلاش مجدد امن را با همان کلید انجام داد و یک بازپرداخت در انتظار را با مانده به‌روزشده نمایش داد.
 
 ## مشکلات و خطاها
 
@@ -43,6 +44,7 @@
 - `2026-12-04T13:06:33+03:30` — اسکرین‌شات headless Chrome با `--window-size` عرض واقعی موبایل را اعمال نمی‌کرد و تصویر برش می‌خورد. راه‌حل: استفاده از CDP و `Emulation.setDeviceMetricsOverride` برای گرفتن اسکرین‌شات در عرض‌های ۳۲۰، ۳۹۰ و ۱۴۴۰ پیکسل.
 - `2026-12-04` — TypeScript مقدار `type: "payment"` را به‌صورت `string` تشخیص می‌داد و با `TransactionType` سازگار نبود. راه‌حل: استفاده از `as const` برای حفظ نوع literal مقدار.
 - `2026-12-05` — در چیدمان Grid دسکتاپ، به دلیل جهت RTL سند، ترتیب پیش‌فرض ستون‌ها باعث قرارگیری پنل فیلتر در سمت راست می‌شد. راه‌حل: تعیین صریح ستون هر بخش با `grid-column`، بدون تغییر جهت کلی سند.
+- `2026-12-05T23:26:34+03:30` — کلید idempotency و بدنه درخواست برای تلاش نامشخص بازپرداخت فقط در حافظه کامپوننت نگهداری می‌شوند؛ خروج از صفحه یا بارگذاری مجدد پیش از رفع ابهام، امکان تلاش مجدد امن با همان کلید را از بین می‌برد.
 
 ---
 
@@ -81,6 +83,7 @@
 - `2026-12-05` — Implemented the responsive transaction section layout: a mobile sheet initially occupying approximately 58% of the viewport, and a desktop two-column layout with the filter panel on the left and the transaction list on the right.
 - `2026-12-05` — Adjusted the mobile sheet position and height to preserve visible space for the Overview section. Corrected desktop column placement using explicit Grid positioning without changing the document's overall RTL direction.
 - `2026-12-05` — Implemented the initial transaction toolbar: expandable mobile search input, filter button, mobile filter bottom sheet, and persistent desktop search input.
+- `2026-12-05T23:26:34+03:30` — Implemented the refund form on transaction details with full/partial amounts, a required reason, confirmation, and currency-precision-safe minor-unit calculations. It posts to the existing API with an `Idempotency-Key`, preserves the same key/body for safe retries after timeouts or network failures, handles 409/422/429/500/504 responses, and refreshes refund history and balance. All 91 tests across 10 files passed; TypeScript checks and production build passed. Lint succeeded with the existing Service Worker warning. Browser verification exercised a timeout followed by a same-key retry, showing one pending refund and the reduced balance.
 
 ## Issues and Errors
 
@@ -91,3 +94,4 @@
 - `2026-12-04T13:06:33+03:30` — Headless Chrome screenshots did not apply the actual mobile viewport width when using `--window-size`, resulting in cropped images. **Resolution:** Used CDP and `Emulation.setDeviceMetricsOverride` to capture screenshots at widths of 320, 390, and 1440 pixels.
 - `2026-12-04` — TypeScript inferred `type: "payment"` as a general `string`, making it incompatible with `TransactionType`. **Resolution:** Used `as const` to preserve the literal type.
 - `2026-12-05` — The default CSS Grid column order placed the filter panel on the right because the document direction was RTL. **Resolution:** Explicitly assigned grid columns using `grid-column`, without changing the document's overall direction.
+- `2026-12-05T23:26:34+03:30` — The idempotency key and request body for an uncertain refund attempt are retained only in component memory. Navigating away or reloading before resolution loses the safe retry state.

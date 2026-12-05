@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, CreditCard, ReceiptText, RotateCcw, UserRound } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import type { Transaction, TransactionDetails } from "../../types/transactions";
+import RefundSection from "./RefundSection";
 import {
   formatMoney,
   formatTehranDateTime,
@@ -9,6 +10,8 @@ import {
   getTransactionStatusTone,
   type TransactionStatusTone,
 } from "../../utils/transactionPresentation";
+import { addRefundToTransactionDetails } from "../../utils/refunds";
+import { isTransactionDetails } from "../../utils/transactionValidation";
 import styles from "./TransactionRoute.module.css";
 
 type RouteState =
@@ -16,42 +19,6 @@ type RouteState =
   | { kind: "found"; transaction: TransactionDetails }
   | { kind: "notFound" }
   | { kind: "error" };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-const isTransaction = (value: unknown): value is Transaction => {
-  if (!isRecord(value) || !isRecord(value.customer) || !isRecord(value.card)) {
-    return false;
-  }
-
-  return (
-    typeof value.id === "string" &&
-    (value.type === "payment" || value.type === "refund") &&
-    (value.parentId === null || typeof value.parentId === "string") &&
-    typeof value.status === "string" &&
-    typeof value.amount === "string" &&
-    typeof value.fee === "string" &&
-    typeof value.currency === "string" &&
-    typeof value.createdAt === "string" &&
-    typeof value.orderId === "string" &&
-    typeof value.customer.name === "string" &&
-    typeof value.customer.email === "string" &&
-    typeof value.customer.country === "string" &&
-    typeof value.card.brand === "string" &&
-    typeof value.card.last4 === "string" &&
-    typeof value.card.country === "string" &&
-    (typeof value.description === "string" || value.description === null)
-  );
-};
-
-const isTransactionDetails = (
-  value: unknown,
-): value is TransactionDetails =>
-  isRecord(value) &&
-  isTransaction(value) &&
-  Array.isArray(value.refunds) &&
-  value.refunds.every(isTransaction);
 
 const statusClassNames: Record<TransactionStatusTone, string> = {
   success: styles.statusSuccess,
@@ -86,9 +53,17 @@ function DetailItem({
 export function TransactionRouteView({
   state,
   onRetry,
+  onRefundRegistered = () => undefined,
+  onRefresh = () => undefined,
+  isRefreshing = false,
+  refreshError = null,
 }: {
   state: RouteState;
   onRetry: () => void;
+  onRefundRegistered?: (refund: Transaction) => void;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
+  refreshError?: string | null;
 }) {
   const transaction = state.kind === "found" ? state.transaction : null;
 
@@ -108,6 +83,17 @@ export function TransactionRouteView({
           بازگشت به تراکنش‌ها
         </Link>
       </header>
+
+      {isRefreshing && (
+        <p className={styles.refreshMessage} role="status">
+          در حال به‌روزرسانی اطلاعات تراکنش...
+        </p>
+      )}
+      {refreshError && (
+        <p className={styles.refreshError} role="alert">
+          {refreshError}
+        </p>
+      )}
 
       {state.kind === "loading" && (
         <p className={styles.statePanel} role="status">
@@ -230,6 +216,13 @@ export function TransactionRouteView({
               )}
             </section>
           )}
+          {transaction.type === "payment" && (
+            <RefundSection
+              transaction={transaction}
+              onRefundRegistered={onRefundRegistered}
+              onRefresh={onRefresh}
+            />
+          )}
         </div>
       )}
     </section>
@@ -240,14 +233,25 @@ function TransactionRoute() {
   const { id } = useParams();
   const [state, setState] = useState<RouteState>({ kind: "loading" });
   const [requestVersion, setRequestVersion] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const transactionRef = useRef<TransactionDetails | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     let isCurrentRequest = true;
+    const hasCurrentTransaction = transactionRef.current?.id === id;
+
+    if (hasCurrentTransaction) {
+      setIsRefreshing(true);
+      setRefreshError(null);
+    } else {
+      transactionRef.current = null;
+      setState({ kind: "loading" });
+      setIsRefreshing(false);
+    }
 
     const loadTransaction = async (): Promise<void> => {
-      setState({ kind: "loading" });
-
       try {
         const response = await fetch(
           `/api/v1/transactions/${encodeURIComponent(id ?? "")}`,
@@ -256,22 +260,33 @@ function TransactionRoute() {
 
         if (!isCurrentRequest) return;
         if (response.status === 404) {
+          transactionRef.current = null;
           setState({ kind: "notFound" });
           return;
         }
         if (!response.ok) {
-          setState({ kind: "error" });
+          if (hasCurrentTransaction) {
+            setRefreshError("به‌روزرسانی اطلاعات تراکنش ناموفق بود.");
+          } else {
+            setState({ kind: "error" });
+          }
           return;
         }
 
         const payload: unknown = await response.json();
         if (!isCurrentRequest) return;
         if (!isTransactionDetails(payload)) {
-          setState({ kind: "error" });
+          if (hasCurrentTransaction) {
+            setRefreshError("پاسخ دریافتی برای تراکنش معتبر نیست.");
+          } else {
+            setState({ kind: "error" });
+          }
           return;
         }
 
+        transactionRef.current = payload;
         setState({ kind: "found", transaction: payload });
+        setRefreshError(null);
       } catch (requestError) {
         if (!isCurrentRequest) return;
         if (
@@ -280,7 +295,13 @@ function TransactionRoute() {
         ) {
           return;
         }
-        setState({ kind: "error" });
+        if (hasCurrentTransaction) {
+          setRefreshError("ارتباط برای به‌روزرسانی تراکنش برقرار نشد.");
+        } else {
+          setState({ kind: "error" });
+        }
+      } finally {
+        if (isCurrentRequest) setIsRefreshing(false);
       }
     };
 
@@ -292,10 +313,34 @@ function TransactionRoute() {
     };
   }, [id, requestVersion]);
 
+  const registerRefund = (refund: Transaction): void => {
+    const currentTransaction = transactionRef.current;
+    if (currentTransaction && currentTransaction.id === id) {
+      const updatedTransaction = addRefundToTransactionDetails(
+        currentTransaction,
+        refund,
+      );
+      transactionRef.current = updatedTransaction;
+      setState({ kind: "found", transaction: updatedTransaction });
+    }
+  };
+
+  const refreshTransaction = (): void =>
+    setRequestVersion((version) => version + 1);
+
+  const visibleState =
+    state.kind === "found" && state.transaction.id !== id
+      ? { kind: "loading" as const }
+      : state;
+
   return (
     <TransactionRouteView
-      state={state}
-      onRetry={() => setRequestVersion((version) => version + 1)}
+      state={visibleState}
+      onRetry={refreshTransaction}
+      onRefundRegistered={registerRefund}
+      onRefresh={refreshTransaction}
+      isRefreshing={isRefreshing}
+      refreshError={refreshError}
     />
   );
 }

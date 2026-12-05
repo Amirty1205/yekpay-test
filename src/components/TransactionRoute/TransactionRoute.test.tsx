@@ -110,6 +110,27 @@ describe("TransactionRouteView", () => {
     });
 
     expect(markup).not.toContain("تاریخچه بازپرداخت");
+    expect(markup).not.toContain("درخواست بازپرداخت");
+  });
+
+  it("renders a refund form only for eligible payments", () => {
+    const eligibleMarkup = renderView({
+      kind: "found",
+      transaction: details(),
+    });
+    const pendingMarkup = renderView({
+      kind: "found",
+      transaction: details({ status: "pending" }),
+    });
+
+    expect(eligibleMarkup).toContain("درخواست بازپرداخت");
+    expect(eligibleMarkup).toContain("بازپرداخت کامل");
+    expect(eligibleMarkup).toContain("بازپرداخت جزئی");
+    expect(eligibleMarkup).toContain("دلیل بازپرداخت");
+    expect(pendingMarkup).toContain(
+      "این تراکنش برای بازپرداخت واجد شرایط نیست یا مانده قابل بازپرداختی ندارد.",
+    );
+    expect(pendingMarkup).not.toContain("ادامه و بررسی درخواست");
   });
 
   it("renders unknown statuses with a readable fallback", () => {

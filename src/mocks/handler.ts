@@ -3,7 +3,6 @@ import {
   getTransactions,
   getRefundableAmount,
   createRefund,
-  updateRefundStatus,
   resetTransactionStore,
   startAutomaticTransactionGeneration,
 } from "../data/transactionStore";
@@ -26,7 +25,6 @@ const inFlightStore = new Map<
     >;
   }
 >();
-const lifecycleTimers = new Set<ReturnType<typeof setTimeout>>();
 const processingTimers = new Set<ReturnType<typeof setTimeout>>();
 
 const rateLimitWindow = 1_000;
@@ -65,21 +63,6 @@ const delay = (min: number, max: number): Promise<void> =>
 const fixedDelay = (milliseconds: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-const scheduleRefundLifecycle = (refund: Transaction): void => {
-  const lifecycleTimer = setTimeout(
-    () => {
-      lifecycleTimers.delete(lifecycleTimer);
-
-      const failed = Math.random() < 0.1;
-
-      updateRefundStatus(refund.id, failed ? "failed" : "succeeded");
-    },
-    10_000 + Math.random() * 20_000,
-  );
-
-  lifecycleTimers.add(lifecycleTimer);
-};
-
 const shouldSimulateServerError = (): boolean => Math.random() < 0.05;
 
 const rateLimitResponse = (retryAfter: string) =>
@@ -95,11 +78,6 @@ export const resetMockApiState = (): void => {
   idempotencyStore.clear();
   inFlightStore.clear();
   requestTimestamps.length = 0;
-
-  for (const timer of lifecycleTimers) {
-    clearTimeout(timer);
-  }
-  lifecycleTimers.clear();
 
   for (const timer of processingTimers) {
     clearTimeout(timer);
@@ -323,8 +301,6 @@ export const handlers = [
             body: requestBody,
             refund,
           });
-
-          scheduleRefundLifecycle(refund);
         }
 
         inFlightStore.delete(idempotencyStoreKey);
@@ -382,7 +358,6 @@ export const handlers = [
           body: requestBody,
           refund: timedOutRefund,
         });
-        scheduleRefundLifecycle(timedOutRefund);
       }
     }
 

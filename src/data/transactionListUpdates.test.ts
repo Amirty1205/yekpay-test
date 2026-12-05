@@ -30,6 +30,20 @@ const createPayment = (
   description: "Test payment",
 });
 
+const createRefund = (
+  payment: Transaction,
+  id: string,
+  status: string,
+): Transaction => ({
+  ...payment,
+  id,
+  type: "refund",
+  parentId: payment.id,
+  status,
+  amount: "2500",
+  description: "Test refund",
+});
+
 const query: TransactionListQuery = {
   from: "2026-12-06T00:00:00.000Z",
   to: "2026-12-07T00:00:00.000Z",
@@ -168,5 +182,48 @@ describe("applyTransactionStoreChange", () => {
     expect(updatedList.total).toBe(2);
     expect(pendingList).toEqual({ items: [], total: 0 });
     expect(succeededList).toEqual({ items: [updated], total: 1 });
+  });
+
+  it("adds user-created refunds as refund rows and updates the same row in place", () => {
+    const payment = createPayment("payment", "2026-12-06T12:00:00.000Z");
+    const pendingRefund = createRefund(payment, "refund_1", "pending");
+    const queryWithSearch = { ...query, q: payment.orderId };
+    const added = applyTransactionStoreChange(
+      { items: [payment], total: 1 },
+      {
+        type: "added",
+        transaction: pendingRefund,
+        snapshot: [pendingRefund, payment],
+      },
+      queryWithSearch,
+    );
+    const succeededRefund = { ...pendingRefund, status: "succeeded" };
+    const updated = applyTransactionStoreChange(
+      added,
+      {
+        type: "updated",
+        previous: pendingRefund,
+        transaction: succeededRefund,
+        snapshot: [succeededRefund, payment],
+      },
+      queryWithSearch,
+    );
+
+    expect(added.items).toHaveLength(2);
+    expect(added.items[0]).toMatchObject({
+      id: "refund_1",
+      type: "refund",
+      parentId: payment.id,
+      status: "pending",
+    });
+    expect(added.total).toBe(2);
+    expect(updated.items[0]).toMatchObject({
+      id: "refund_1",
+      type: "refund",
+      parentId: payment.id,
+      status: "succeeded",
+    });
+    expect(updated.items[1]).toBe(payment);
+    expect(updated.total).toBe(2);
   });
 });

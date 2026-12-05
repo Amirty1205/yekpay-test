@@ -161,6 +161,7 @@ describe("transactionStore", () => {
     const refund = store.createRefund("payment_1", "4000", "Test refund");
 
     expect(refund).not.toBeNull();
+    store.stopAutomaticTransactionGeneration();
     await reloadStore();
     expect(
       store
@@ -189,6 +190,7 @@ describe("transactionStore", () => {
     );
     expect(failedRefund?.id).toBe("refund_2");
     store.updateRefundStatus(failedRefund!.id, "failed");
+    store.stopAutomaticTransactionGeneration();
     await reloadStore();
 
     expect(
@@ -200,6 +202,78 @@ describe("transactionStore", () => {
     expect(store.createRefund("payment_1", "1000", "Another refund")?.id).toBe(
       "refund_3",
     );
+  });
+
+  it("resumes a pending refund lifecycle after reinitialization without duplicate timers", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+
+    const refund = store.createRefund("payment_1", "4000", "Test refund");
+    expect(refund?.status).toBe("pending");
+    expect(vi.getTimerCount()).toBe(1);
+
+    store.stopAutomaticTransactionGeneration();
+    await reloadStore();
+
+    const random = vi
+      .spyOn(Math, "random")
+      .mockReturnValueOnce(0)
+      .mockReturnValueOnce(0.999999)
+      .mockReturnValue(0.5);
+    const timeout = vi.spyOn(globalThis, "setTimeout");
+    store.startAutomaticTransactionGeneration();
+    store.startAutomaticTransactionGeneration();
+
+    expect(Number(timeout.mock.calls[0]?.[1])).toBe(10_000);
+    expect(vi.getTimerCount()).toBe(2);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === refund?.id)?.status,
+    ).toBe("succeeded");
+    expect(store.getRefundableAmount("payment_1")).toBe(6000n);
+    expect(random).toHaveBeenCalled();
+    expect(JSON.parse(storageData.get(storageKey) ?? "{}")).toMatchObject({
+      transactions: expect.arrayContaining([
+        expect.objectContaining({ id: refund?.id, status: "succeeded" }),
+      ]),
+    });
+
+    store.stopAutomaticTransactionGeneration();
+    await reloadStore();
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === refund?.id)?.status,
+    ).toBe("succeeded");
+  });
+
+  it("fails a pending refund after the configured delay and releases its reservation", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random")
+      .mockReturnValueOnce(0)
+      .mockReturnValueOnce(0.05);
+    const timeout = vi.spyOn(globalThis, "setTimeout");
+
+    const refund = store.createRefund("payment_1", "4000", "Failed refund");
+
+    expect(Number(timeout.mock.calls[0]?.[1])).toBe(10_000);
+    expect(store.getRefundableAmount("payment_1")).toBe(6000n);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === refund?.id)?.status,
+    ).toBe("failed");
+    expect(store.getRefundableAmount("payment_1")).toBe(10000n);
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === "payment_1")?.status,
+    ).toBe("succeeded");
   });
 
   it("falls back to a new dataset when saved data is corrupted", async () => {

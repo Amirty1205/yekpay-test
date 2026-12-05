@@ -45,6 +45,27 @@ afterEach(() => {
 });
 
 describe("calculateCurrencyTotals", () => {
+  it("counts successful payments but excludes pending and failed payments", () => {
+    expect(
+      calculateCurrencyTotals([
+        payment("succeeded", "USD", "10000", "succeeded"),
+        payment("pending", "USD", "2000", "pending"),
+        payment("failed", "EUR", "3000", "failed"),
+      ]),
+    ).toEqual([{ code: "USD", amount: "10000", count: 1 }]);
+  });
+
+  it("subtracts only successful refunds from settled payment totals", () => {
+    expect(
+      calculateCurrencyTotals([
+        payment("partially-refunded", "USD", "10000", "partially_refunded"),
+        refund("successful", "partially-refunded", "USD", "2500", "succeeded"),
+        refund("pending", "partially-refunded", "USD", "2000", "pending"),
+        refund("failed", "partially-refunded", "USD", "500", "failed"),
+      ]),
+    ).toEqual([{ code: "USD", amount: "7500", count: 1 }]);
+  });
+
   it("groups net payment totals by currency and ranks by eligible payment count", () => {
     const totals = calculateCurrencyTotals([
       payment("usd-1", "USD", "12345"),

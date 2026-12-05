@@ -216,6 +216,10 @@ const automaticStatusTimers = new Map<
   string,
   ReturnType<typeof setTimeout>
 >();
+const automaticRefundStatusTimers = new Map<
+  string,
+  ReturnType<typeof setTimeout>
+>();
 
 const persistStore = (): void => {
   const storage = getStorage();
@@ -332,6 +336,32 @@ const scheduleAutomaticStatusTransition = (
   automaticStatusTimers.set(transaction.id, timer);
 };
 
+const scheduleAutomaticRefundStatusTransition = (
+  refund: Transaction,
+): void => {
+  if (
+    refund.type !== "refund" ||
+    refund.status !== "pending" ||
+    automaticRefundStatusTimers.has(refund.id)
+  ) {
+    return;
+  }
+
+  const timer = setTimeout(() => {
+    automaticRefundStatusTimers.delete(refund.id);
+
+    const current = transactions.find((item) => item.id === refund.id);
+    if (!current || current.status !== "pending") return;
+
+    updateRefundStatus(
+      refund.id,
+      Math.random() < 0.1 ? "failed" : "succeeded",
+    );
+  }, 10_000 + Math.random() * 20_000);
+
+  automaticRefundStatusTimers.set(refund.id, timer);
+};
+
 export const stopAutomaticTransactionGeneration = (): void => {
   if (automaticGenerationTimer !== null) {
     clearTimeout(automaticGenerationTimer);
@@ -342,6 +372,11 @@ export const stopAutomaticTransactionGeneration = (): void => {
     clearTimeout(timer);
   }
   automaticStatusTimers.clear();
+
+  for (const timer of automaticRefundStatusTimers.values()) {
+    clearTimeout(timer);
+  }
+  automaticRefundStatusTimers.clear();
 };
 
 const scheduleAutomaticTransactionGeneration = (): void => {
@@ -369,6 +404,7 @@ export const startAutomaticTransactionGeneration = (): void => {
   if (automaticGenerationTimer !== null) return;
   for (const transaction of transactions) {
     scheduleAutomaticStatusTransition(transaction);
+    scheduleAutomaticRefundStatusTransition(transaction);
   }
   scheduleAutomaticTransactionGeneration();
 };
@@ -415,6 +451,7 @@ export const createRefund = (
   };
 
   addTransaction(refund);
+  scheduleAutomaticRefundStatusTransition(refund);
 
   return refund;
 };

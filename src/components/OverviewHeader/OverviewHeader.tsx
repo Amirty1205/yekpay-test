@@ -105,10 +105,12 @@ function OverviewHeader() {
 
   useEffect(
     () =>
-      subscribeToTransactionStore((transactions) => {
-        latestStoreSnapshot.current = transactions;
+      subscribeToTransactionStore((change) => {
+        latestStoreSnapshot.current = change.snapshot;
         storeRevision.current += 1;
-        const todaysTransactions = filterTehranDayTransactions(transactions);
+        const todaysTransactions = filterTehranDayTransactions(
+          change.snapshot,
+        );
         setCurrencyState({
           kind: "loaded",
           totals: calculateCurrencyTotals(todaysTransactions),

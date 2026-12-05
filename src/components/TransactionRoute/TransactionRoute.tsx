@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, CreditCard, ReceiptText, RotateCcw, UserRound } from "lucide-react";
+import {
+  ArrowRight,
+  CreditCard,
+  ReceiptText,
+  RefreshCw,
+  RotateCcw,
+  UserRound,
+} from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import type { Transaction, TransactionDetails } from "../../types/transactions";
 import RefundSection from "./RefundSection";
@@ -8,10 +15,14 @@ import {
   formatTehranDateTime,
   getTransactionStatusLabel,
   getTransactionStatusTone,
+  toEnglishDigits,
   type TransactionStatusTone,
 } from "../../utils/transactionPresentation";
 import { addRefundToTransactionDetails } from "../../utils/refunds";
-import { isTransactionDetails } from "../../utils/transactionValidation";
+import {
+  beginTransactionRefresh,
+  fetchTransactionDetails,
+} from "./transactionRefresh";
 import styles from "./TransactionRoute.module.css";
 
 type RouteState =
@@ -89,11 +100,6 @@ export function TransactionRouteView({
           در حال به‌روزرسانی اطلاعات تراکنش...
         </p>
       )}
-      {refreshError && (
-        <p className={styles.refreshError} role="alert">
-          {refreshError}
-        </p>
-      )}
 
       {state.kind === "loading" && (
         <p className={styles.statePanel} role="status">
@@ -133,10 +139,10 @@ export function TransactionRouteView({
                 {transaction.type === "payment" ? "پرداخت" : "بازپرداخت"}
               </DetailItem>
               <DetailItem label="شماره سفارش" dir="ltr">
-                {transaction.orderId}
+                {toEnglishDigits(transaction.orderId)}
               </DetailItem>
               <DetailItem label="شناسه تراکنش" dir="ltr">
-                {transaction.id}
+                {toEnglishDigits(transaction.id)}
               </DetailItem>
               <DetailItem label="تاریخ و ساعت">
                 {formatTehranDateTime(transaction.createdAt)}
@@ -147,6 +153,14 @@ export function TransactionRouteView({
                 </DetailItem>
               )}
             </dl>
+            {transaction.type === "refund" && transaction.parentId && (
+              <Link
+                to={`/transactions/${encodeURIComponent(transaction.parentId)}`}
+                className={styles.backLink}
+              >
+                مشاهده پرداخت اصلی
+              </Link>
+            )}
           </section>
 
           <section className={styles.panel}>
@@ -173,7 +187,7 @@ export function TransactionRouteView({
             <dl className={styles.detailsGrid}>
               <DetailItem label="برند کارت">{transaction.card.brand || "—"}</DetailItem>
               <DetailItem label="چهار رقم آخر" dir="ltr">
-                {transaction.card.last4 || "—"}
+                {toEnglishDigits(transaction.card.last4) || "—"}
               </DetailItem>
               <DetailItem label="کشور کارت" dir="ltr">
                 {transaction.card.country || "—"}
@@ -183,10 +197,31 @@ export function TransactionRouteView({
 
           {(transaction.type === "payment" || transaction.refunds.length > 0) && (
             <section className={`${styles.panel} ${styles.refundsPanel}`}>
-              <h2>
-                <RotateCcw size={19} aria-hidden="true" />
-                تاریخچه بازپرداخت
-              </h2>
+              <div className={styles.refundsHeader}>
+                <h2>
+                  <RotateCcw size={19} aria-hidden="true" />
+                  تاریخچه بازپرداخت
+                </h2>
+                <button
+                  type="button"
+                  className={styles.refreshButton}
+                  aria-label="به‌روزرسانی تاریخچه بازپرداخت"
+                  aria-busy={isRefreshing}
+                  disabled={isRefreshing}
+                  onClick={onRefresh}
+                >
+                  <RefreshCw
+                    className={isRefreshing ? styles.refreshingIcon : undefined}
+                    size={18}
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+              {refreshError && (
+                <p className={styles.refreshError} role="alert">
+                  {refreshError}
+                </p>
+              )}
               {transaction.refunds.length === 0 ? (
                 <p className={styles.emptyRefunds}>برای این تراکنش بازپرداختی ثبت نشده است.</p>
               ) : (
@@ -208,7 +243,7 @@ export function TransactionRouteView({
                         {formatTehranDateTime(refund.createdAt)}
                       </DetailItem>
                       <DetailItem label="شناسه تراکنش" dir="ltr">
-                        {refund.id}
+                        {toEnglishDigits(refund.id)}
                       </DetailItem>
                     </li>
                   ))}
@@ -236,11 +271,18 @@ function TransactionRoute() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const transactionRef = useRef<TransactionDetails | null>(null);
+  const refreshInFlightRef = useRef(false);
+  const routeIdRef = useRef(id);
 
   useEffect(() => {
     const controller = new AbortController();
     let isCurrentRequest = true;
     const hasCurrentTransaction = transactionRef.current?.id === id;
+
+    if (routeIdRef.current !== id) {
+      routeIdRef.current = id;
+      refreshInFlightRef.current = false;
+    }
 
     if (hasCurrentTransaction) {
       setIsRefreshing(true);
@@ -253,39 +295,39 @@ function TransactionRoute() {
 
     const loadTransaction = async (): Promise<void> => {
       try {
-        const response = await fetch(
-          `/api/v1/transactions/${encodeURIComponent(id ?? "")}`,
-          { signal: controller.signal },
+        const result = await fetchTransactionDetails(
+          id ?? "",
+          controller.signal,
         );
-
         if (!isCurrentRequest) return;
-        if (response.status === 404) {
-          transactionRef.current = null;
-          setState({ kind: "notFound" });
+
+        if (result.kind === "notFound") {
+          if (hasCurrentTransaction) {
+            setRefreshError(
+              "تراکنش پیدا نشد؛ اطلاعات فعلی بازپرداخت حفظ شد.",
+            );
+          } else {
+            transactionRef.current = null;
+            setState({ kind: "notFound" });
+          }
           return;
         }
-        if (!response.ok) {
+
+        if (result.kind === "httpError" || result.kind === "invalid") {
           if (hasCurrentTransaction) {
-            setRefreshError("به‌روزرسانی اطلاعات تراکنش ناموفق بود.");
+            setRefreshError(
+              result.kind === "invalid"
+                ? "پاسخ دریافتی برای تراکنش معتبر نیست؛ اطلاعات فعلی حفظ شد."
+                : "به‌روزرسانی ناموفق بود؛ اطلاعات فعلی حفظ شد.",
+            );
           } else {
             setState({ kind: "error" });
           }
           return;
         }
 
-        const payload: unknown = await response.json();
-        if (!isCurrentRequest) return;
-        if (!isTransactionDetails(payload)) {
-          if (hasCurrentTransaction) {
-            setRefreshError("پاسخ دریافتی برای تراکنش معتبر نیست.");
-          } else {
-            setState({ kind: "error" });
-          }
-          return;
-        }
-
-        transactionRef.current = payload;
-        setState({ kind: "found", transaction: payload });
+        transactionRef.current = result.transaction;
+        setState({ kind: "found", transaction: result.transaction });
         setRefreshError(null);
       } catch (requestError) {
         if (!isCurrentRequest) return;
@@ -301,7 +343,10 @@ function TransactionRoute() {
           setState({ kind: "error" });
         }
       } finally {
-        if (isCurrentRequest) setIsRefreshing(false);
+        if (isCurrentRequest) {
+          setIsRefreshing(false);
+          refreshInFlightRef.current = false;
+        }
       }
     };
 
@@ -325,8 +370,13 @@ function TransactionRoute() {
     }
   };
 
-  const refreshTransaction = (): void =>
-    setRequestVersion((version) => version + 1);
+  const refreshTransaction = (): void => {
+    beginTransactionRefresh(refreshInFlightRef, () => {
+      setRefreshError(null);
+      setIsRefreshing(true);
+      setRequestVersion((version) => version + 1);
+    });
+  };
 
   const visibleState =
     state.kind === "found" && state.transaction.id !== id

@@ -4,7 +4,6 @@ import type {
   Currency,
   Customer,
   Transaction,
-  TransactionStatus,
 } from "../types/transactions";
 
 const currencies: Currency[] = [
@@ -17,15 +16,19 @@ const currencies: Currency[] = [
   "KWD",
 ];
 
-const statuses: TransactionStatus[] = [
+type InitialPaymentStatus = "succeeded" | "failed";
+
+const initialStatuses: readonly InitialPaymentStatus[] = [
   "succeeded",
   "succeeded",
   "succeeded",
-  "pending",
+  "succeeded",
+  "succeeded",
+  "succeeded",
+  "succeeded",
+  "succeeded",
+  "succeeded",
   "failed",
-  "refunded",
-  "partially_refunded",
-  "under_review",
 ];
 
 const customers: Customer[] = [
@@ -40,7 +43,7 @@ const customers: Customer[] = [
 
 const cardBrands = ["Visa", "Mastercard", "Amex"];
 
-const randomItem = <T,>(items: T[]): T =>
+const randomItem = <T,>(items: readonly T[]): T =>
   items[Math.floor(Math.random() * items.length)];
 
 const randomAmount = (currency: Currency): string => {
@@ -114,7 +117,7 @@ export const generateTransactions = (
       id: `txn_${index + 1}`,
       type: "payment" as const,
       parentId: null,
-      status: randomItem(statuses),
+      status: randomItem(initialStatuses),
       amount,
       fee,
       currency,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CreditCard,
   RotateCcw,
@@ -9,6 +9,10 @@ import {
 import { Link, useNavigate } from "react-router-dom";
 import FilterControls, { type TransactionFilters } from "./FilterControls";
 import styles from "./TransactionsSection.module.css";
+import {
+  applyTransactionStoreChange,
+  type TransactionListQuery,
+} from "../../data/transactionListUpdates";
 import { subscribeToTransactionStore } from "../../data/transactionStore";
 import type { Transaction } from "../../types/transactions";
 import {
@@ -21,6 +25,7 @@ import {
   formatTehranDateTime,
   getTransactionStatusLabel,
   getTransactionStatusTone,
+  toEnglishDigits,
   type TransactionStatusTone,
 } from "../../utils/transactionPresentation";
 
@@ -30,6 +35,8 @@ interface TransactionsResponse {
   size: number;
   total: number;
 }
+
+const TRANSACTION_PAGE_SIZE = 50;
 
 const createInitialFilters = (): TransactionFilters => {
   const today = getTehranDate();
@@ -87,7 +94,7 @@ const statusClassNames: Record<TransactionStatusTone, string> = {
 const getStatusClassName = (status: string): string =>
   `${styles.statusBadge} ${statusClassNames[getTransactionStatusTone(status)]}`;
 
-function TransactionTypeIndicator({
+export function TransactionTypeIndicator({
   type,
 }: {
   type: Transaction["type"];
@@ -112,20 +119,44 @@ function TransactionsSection() {
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState(createInitialFilters);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [total, setTotal] = useState(0);
+  const [listData, setListData] = useState({
+    items: [] as Transaction[],
+    total: 0,
+  });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
-  const [storeRevision, setStoreRevision] = useState(0);
+  const storeRevisionRef = useRef(0);
+  const latestStoreSnapshotRef = useRef<readonly Transaction[] | null>(null);
 
   const statusQuery = filters.statuses.join(",");
   const searchQuery = search.trim();
+  const activeQuery = useMemo<TransactionListQuery>(() => {
+    const nextTo = getNextDate(filters.to);
+    return {
+      from: getTehranMidnightIso(filters.from),
+      to: nextTo ? getTehranMidnightIso(nextTo) : null,
+      status: statusQuery || null,
+      q: searchQuery || null,
+      page: 1,
+      size: TRANSACTION_PAGE_SIZE,
+    };
+  }, [filters.from, filters.to, searchQuery, statusQuery]);
+  const activeQueryRef = useRef(activeQuery);
+  const { items: transactions, total } = listData;
+
+  useEffect(() => {
+    activeQueryRef.current = activeQuery;
+  }, [activeQuery]);
 
   useEffect(
     () =>
-      subscribeToTransactionStore(() => {
-        setStoreRevision((revision) => revision + 1);
+      subscribeToTransactionStore((change) => {
+        storeRevisionRef.current += 1;
+        latestStoreSnapshotRef.current = change.snapshot;
+        setListData((current) =>
+          applyTransactionStoreChange(current, change, activeQueryRef.current),
+        );
       }),
     [],
   );
@@ -133,20 +164,19 @@ function TransactionsSection() {
   useEffect(() => {
     const controller = new AbortController();
     let isCurrentRequest = true;
+    const query = activeQuery;
 
     const timer = window.setTimeout(() => {
+      const requestStoreRevision = storeRevisionRef.current;
       const params = new URLSearchParams({
-        page: "1",
-        size: "50",
+        page: String(query.page),
+        size: String(query.size),
       });
-      const from = getTehranMidnightIso(filters.from);
-      const nextTo = getNextDate(filters.to);
-      const to = nextTo ? getTehranMidnightIso(nextTo) : null;
 
-      if (from) params.set("from", from);
-      if (to) params.set("to", to);
-      if (statusQuery) params.set("status", statusQuery);
-      if (searchQuery) params.set("q", searchQuery);
+      if (query.from) params.set("from", query.from);
+      if (query.to) params.set("to", query.to);
+      if (query.status) params.set("status", query.status);
+      if (query.q) params.set("q", query.q);
 
       const fetchTransactions = async (): Promise<void> => {
         setIsLoading(true);
@@ -167,8 +197,22 @@ function TransactionsSection() {
           }
 
           if (isCurrentRequest) {
-            setTransactions(payload.items);
-            setTotal(payload.total);
+            let nextListData = {
+              items: payload.items,
+              total: payload.total,
+            };
+            const latestSnapshot = latestStoreSnapshotRef.current;
+            if (
+              storeRevisionRef.current !== requestStoreRevision &&
+              latestSnapshot
+            ) {
+              nextListData = applyTransactionStoreChange(
+                nextListData,
+                { type: "reset", snapshot: latestSnapshot },
+                query,
+              );
+            }
+            setListData(nextListData);
           }
         } catch (requestError) {
           if (!isCurrentRequest) return;
@@ -197,14 +241,7 @@ function TransactionsSection() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [
-    filters.from,
-    filters.to,
-    retryCount,
-    searchQuery,
-    statusQuery,
-    storeRevision,
-  ]);
+  }, [activeQuery, retryCount]);
 
   const clearFilters = () => {
     setFilters(createInitialFilters());
@@ -273,7 +310,7 @@ function TransactionsSection() {
           <h2>تراکنش‌ها</h2>
           {!isLoading && !error && (
             <span className={styles.transactionCount}>
-              {total.toLocaleString("fa-IR")} تراکنش
+              {total.toLocaleString("en-US")} تراکنش
             </span>
           )}
         </div>
@@ -316,7 +353,7 @@ function TransactionsSection() {
                       className={styles.clickableRow}
                       role="link"
                       tabIndex={0}
-                      aria-label={`نمایش جزئیات تراکنش ${transaction.orderId}`}
+                      aria-label={`نمایش جزئیات تراکنش ${toEnglishDigits(transaction.orderId)}`}
                       onClick={() =>
                         navigate(
                           `/transactions/${encodeURIComponent(transaction.id)}`,
@@ -352,10 +389,10 @@ function TransactionsSection() {
                         </span>
                       </td>
                       <td className={styles.orderId} dir="ltr">
-                        {transaction.orderId}
+                        {toEnglishDigits(transaction.orderId)}
                       </td>
                       <td className={styles.cardInfo} dir="ltr">
-                        {transaction.card.brand} ···· {transaction.card.last4}
+                        {transaction.card.brand} ···· {toEnglishDigits(transaction.card.last4)}
                       </td>
                       <td className={styles.date}>
                         {formatTehranDateTime(transaction.createdAt)}
@@ -389,12 +426,12 @@ function TransactionsSection() {
                     <dl className={styles.cardDetails}>
                       <div>
                         <dt>شماره سفارش</dt>
-                        <dd dir="ltr">{transaction.orderId}</dd>
+                        <dd dir="ltr">{toEnglishDigits(transaction.orderId)}</dd>
                       </div>
                       <div>
                         <dt>کارت</dt>
                         <dd dir="ltr">
-                          {transaction.card.brand} ···· {transaction.card.last4}
+                          {transaction.card.brand} ···· {toEnglishDigits(transaction.card.last4)}
                         </dd>
                       </div>
                       <div>

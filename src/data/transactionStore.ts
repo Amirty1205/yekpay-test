@@ -12,9 +12,21 @@ interface PersistedTransactionStore {
   nextGeneratedId: number;
 }
 
-type TransactionStoreListener = (
-  transactions: readonly Transaction[],
-) => void;
+export type TransactionStoreChange =
+  | {
+      type: "added";
+      transaction: Transaction;
+      snapshot: readonly Transaction[];
+    }
+  | {
+      type: "updated";
+      previous: Transaction;
+      transaction: Transaction;
+      snapshot: readonly Transaction[];
+    }
+  | { type: "reset"; snapshot: readonly Transaction[] };
+
+type TransactionStoreListener = (change: TransactionStoreChange) => void;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -200,6 +212,14 @@ let nextRefundId = 1;
 let nextGeneratedId = 1;
 let automaticGenerationTimer: ReturnType<typeof setTimeout> | null = null;
 const transactionStoreListeners = new Set<TransactionStoreListener>();
+const automaticStatusTimers = new Map<
+  string,
+  ReturnType<typeof setTimeout>
+>();
+const automaticRefundStatusTimers = new Map<
+  string,
+  ReturnType<typeof setTimeout>
+>();
 
 const persistStore = (): void => {
   const storage = getStorage();
@@ -219,15 +239,17 @@ const persistStore = (): void => {
   }
 };
 
-const notifyTransactionStoreListeners = (): void => {
+const notifyTransactionStoreListeners = (
+  change: TransactionStoreChange,
+): void => {
   for (const listener of [...transactionStoreListeners]) {
-    listener(transactions);
+    listener(change);
   }
 };
 
-const persistAndNotify = (): void => {
+const persistAndNotify = (change: TransactionStoreChange): void => {
   persistStore();
-  notifyTransactionStoreListeners();
+  notifyTransactionStoreListeners(change);
 };
 
 export const subscribeToTransactionStore = (
@@ -285,11 +307,76 @@ export const getRefundableAmount = (paymentId: string): bigint => {
 const getAutomaticGenerationDelay = (): number =>
   5_000 + Math.random() * 10_000;
 
+const getAutomaticStatusDelay = (): number =>
+  3_000 + Math.random() * 5_000;
+
+const scheduleAutomaticStatusTransition = (
+  transaction: Transaction,
+): void => {
+  if (
+    transaction.type !== "payment" ||
+    transaction.status !== "pending" ||
+    !transaction.id.startsWith("generated_txn_") ||
+    automaticStatusTimers.has(transaction.id)
+  ) {
+    return;
+  }
+
+  const timer = setTimeout(() => {
+    automaticStatusTimers.delete(transaction.id);
+
+    const current = transactions.find((item) => item.id === transaction.id);
+    if (!current || current.status !== "pending") return;
+
+    updateTransaction(transaction.id, {
+      status: Math.random() < 0.9 ? "succeeded" : "failed",
+    });
+  }, getAutomaticStatusDelay());
+
+  automaticStatusTimers.set(transaction.id, timer);
+};
+
+const scheduleAutomaticRefundStatusTransition = (
+  refund: Transaction,
+): void => {
+  if (
+    refund.type !== "refund" ||
+    refund.status !== "pending" ||
+    automaticRefundStatusTimers.has(refund.id)
+  ) {
+    return;
+  }
+
+  const timer = setTimeout(() => {
+    automaticRefundStatusTimers.delete(refund.id);
+
+    const current = transactions.find((item) => item.id === refund.id);
+    if (!current || current.status !== "pending") return;
+
+    updateRefundStatus(
+      refund.id,
+      Math.random() < 0.1 ? "failed" : "succeeded",
+    );
+  }, 10_000 + Math.random() * 20_000);
+
+  automaticRefundStatusTimers.set(refund.id, timer);
+};
+
 export const stopAutomaticTransactionGeneration = (): void => {
   if (automaticGenerationTimer !== null) {
     clearTimeout(automaticGenerationTimer);
     automaticGenerationTimer = null;
   }
+
+  for (const timer of automaticStatusTimers.values()) {
+    clearTimeout(timer);
+  }
+  automaticStatusTimers.clear();
+
+  for (const timer of automaticRefundStatusTimers.values()) {
+    clearTimeout(timer);
+  }
+  automaticRefundStatusTimers.clear();
 };
 
 const scheduleAutomaticTransactionGeneration = (): void => {
@@ -298,12 +385,15 @@ const scheduleAutomaticTransactionGeneration = (): void => {
 
     if (generated) {
       const generatedSequence = nextGeneratedId++;
-      addTransaction({
+      const generatedPayment: Transaction = {
         ...generated,
         id: `generated_txn_${generatedSequence}`,
         orderId: `ORD-${100_000 + INITIAL_TRANSACTION_COUNT + generatedSequence - 1}`,
         createdAt: new Date().toISOString(),
-      });
+        status: "pending",
+      };
+      addTransaction(generatedPayment);
+      scheduleAutomaticStatusTransition(generatedPayment);
     }
 
     scheduleAutomaticTransactionGeneration();
@@ -312,6 +402,10 @@ const scheduleAutomaticTransactionGeneration = (): void => {
 
 export const startAutomaticTransactionGeneration = (): void => {
   if (automaticGenerationTimer !== null) return;
+  for (const transaction of transactions) {
+    scheduleAutomaticStatusTransition(transaction);
+    scheduleAutomaticRefundStatusTransition(transaction);
+  }
   scheduleAutomaticTransactionGeneration();
 };
 
@@ -320,7 +414,7 @@ export const resetTransactionStore = (): void => {
   transactions = generateTransactions(INITIAL_TRANSACTION_COUNT);
   nextRefundId = 1;
   nextGeneratedId = 1;
-  persistAndNotify();
+  persistAndNotify({ type: "reset", snapshot: transactions });
 };
 
 export const createRefund = (
@@ -357,6 +451,7 @@ export const createRefund = (
   };
 
   addTransaction(refund);
+  scheduleAutomaticRefundStatusTransition(refund);
 
   return refund;
 };
@@ -370,6 +465,16 @@ export const getSuccessfulRefundedAmount = (paymentId: string): bigint => {
         transaction.status === "succeeded",
     )
     .reduce((total, refund) => total + BigInt(refund.amount), 0n);
+};
+
+const getPaymentStatusFromRefunds = (
+  payment: Transaction,
+): "succeeded" | "partially_refunded" | "refunded" => {
+  const refundedAmount = getSuccessfulRefundedAmount(payment.id);
+  if (refundedAmount === 0n) return "succeeded";
+  return refundedAmount >= BigInt(payment.amount)
+    ? "refunded"
+    : "partially_refunded";
 };
 
 export const updateRefundStatus = (
@@ -394,13 +499,8 @@ export const updateRefundStatus = (
 
   if (!payment) return;
 
-  const totalRefunded = getSuccessfulRefundedAmount(payment.id);
-
   updateTransaction(payment.id, {
-    status:
-      totalRefunded >= BigInt(payment.amount)
-        ? "refunded"
-        : "partially_refunded",
+    status: getPaymentStatusFromRefunds(payment),
   });
 };
 
@@ -421,7 +521,7 @@ export const addTransaction = (transaction: Transaction): void => {
     transaction.id,
     "generated_txn_",
   );
-  persistAndNotify();
+  persistAndNotify({ type: "added", transaction, snapshot: transactions });
 };
 
 // Update an existing transaction
@@ -429,10 +529,17 @@ export const updateTransaction = (
   id: string,
   updates: Partial<Transaction>,
 ): void => {
-  if (!transactions.some((transaction) => transaction.id === id)) return;
+  const previous = transactions.find((transaction) => transaction.id === id);
+  if (!previous) return;
 
+  const updated = { ...previous, ...updates };
   transactions = transactions.map((transaction) =>
-    transaction.id === id ? { ...transaction, ...updates } : transaction,
+    transaction.id === id ? updated : transaction,
   );
-  persistAndNotify();
+  persistAndNotify({
+    type: "updated",
+    previous,
+    transaction: updated,
+    snapshot: transactions,
+  });
 };

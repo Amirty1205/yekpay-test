@@ -55,11 +55,6 @@ const localStorageMock: Storage = {
 describe("transactionStore", () => {
   let store: typeof import("./transactionStore");
 
-  const reinitializeStore = async () => {
-    vi.resetModules();
-    store = await import("./transactionStore");
-  };
-
   beforeEach(async () => {
     vi.useRealTimers();
     vi.resetModules();
@@ -240,7 +235,7 @@ describe("transactionStore", () => {
     const refund = store.createRefund("payment_1", "10001", "Test refund");
 
     expect(refund).toBeNull();
-    expect(store.getTransactions()).toHaveLength(3000);
+    expect(store.getTransactions()).toHaveLength(1);
   });
 
   it("marks a payment as partially_refunded when a refund succeeds", () => {

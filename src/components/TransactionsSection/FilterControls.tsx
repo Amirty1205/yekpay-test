@@ -9,6 +9,7 @@ export type TransactionFilters = {
 type Props = {
   filters: TransactionFilters;
   onChange: (filters: TransactionFilters) => void;
+  onClear: () => void;
 };
 
 const STATUS_OPTIONS = [
@@ -20,7 +21,7 @@ const STATUS_OPTIONS = [
   { value: "refunded", label: "بازپرداخت کامل" },
 ];
 
-function FilterControls({ filters, onChange }: Props) {
+function FilterControls({ filters, onChange, onClear }: Props) {
   const updateDate = (field: "from" | "to", value: string) => {
     onChange({ ...filters, [field]: value });
   };
@@ -31,10 +32,6 @@ function FilterControls({ filters, onChange }: Props) {
       : [...filters.statuses, status];
 
     onChange({ ...filters, statuses });
-  };
-
-  const clearFilters = () => {
-    onChange({ from: "", to: "", statuses: [] });
   };
 
   return (
@@ -83,7 +80,7 @@ function FilterControls({ filters, onChange }: Props) {
       <button
         type="button"
         className={styles.clearButton}
-        onClick={clearFilters}
+        onClick={onClear}
       >
         پاک کردن فیلترها
       </button>

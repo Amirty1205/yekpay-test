@@ -58,7 +58,7 @@ function DevelopmentControlPanel() {
         </p>
         <div className={styles.buttons}>
           <button type="button" onClick={regenerateDataset}>
-            تولید دوباره ۳۰۰۰ تراکنش
+            تولید دوباره 3,000 تراکنش
           </button>
           <button
             type="button"

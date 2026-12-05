@@ -19,9 +19,18 @@ const delay = (min: number, max: number): Promise<void> =>
     setTimeout(resolve, min + Math.random() * (max - min)),
   );
 
+const shouldSimulateServerError = (): boolean => Math.random() < 0.05;
+
 export const handlers = [
   http.get("/api/v1/transactions", async ({ request }) => {
     await delay(300, 2000);
+    if (shouldSimulateServerError()) {
+      return HttpResponse.json(
+        { message: "Internal server error" },
+        { status: 500 },
+      );
+    }
+
     const url = new URL(request.url);
 
     const transactions = filterTransactions(getTransactions(), {
@@ -41,6 +50,12 @@ export const handlers = [
 
   http.get("/api/v1/transactions/:id", async ({ params }) => {
     await delay(300, 2000);
+    if (shouldSimulateServerError()) {
+      return HttpResponse.json(
+        { message: "Internal server error" },
+        { status: 500 },
+      );
+    }
 
     const transaction = getTransactions().find(
       (item) => item.id === String(params.id),
@@ -116,6 +131,13 @@ export const handlers = [
       }
 
       return HttpResponse.json(existingRequest.refund, { status: 201 });
+    }
+
+    if (shouldSimulateServerError()) {
+      return HttpResponse.json(
+        { message: "Internal server error" },
+        { status: 500 },
+      );
     }
 
     const payment = getTransactions().find(

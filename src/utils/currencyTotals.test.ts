@@ -114,10 +114,10 @@ describe("calculateCurrencyTotals", () => {
     );
 
     expect(formatMoney(amountByCurrency.get("JPY") ?? "", "JPY")).toBe(
-      "۱۸٬۰۰۰ JPY",
+      "¥ 18,000",
     );
     expect(formatMoney(amountByCurrency.get("KWD") ?? "", "KWD")).toBe(
-      "۴۵٫۲۵۰ KWD",
+      "د.ك 45.250",
     );
   });
 

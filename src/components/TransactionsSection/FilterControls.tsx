@@ -1,4 +1,5 @@
 import styles from "./FilterControls.module.css";
+import JalaliDatePicker from "./JalaliDatePicker";
 
 export type TransactionFilters = {
   from: string;
@@ -39,25 +40,25 @@ function FilterControls({ filters, onChange, onClear }: Props) {
       <div className={styles.filterGroup}>
         <h3>بازه زمانی</h3>
 
-        <label>
+        <div className={styles.dateFilter}>
           از تاریخ
-          <input
-            type="date"
+          <JalaliDatePicker
+            label="از تاریخ"
             value={filters.from}
             max={filters.to || undefined}
-            onChange={(event) => updateDate("from", event.target.value)}
+            onChange={(value) => updateDate("from", value)}
           />
-        </label>
+        </div>
 
-        <label>
+        <div className={styles.dateFilter}>
           تا تاریخ
-          <input
-            type="date"
+          <JalaliDatePicker
+            label="تا تاریخ"
             value={filters.to}
             min={filters.from || undefined}
-            onChange={(event) => updateDate("to", event.target.value)}
+            onChange={(value) => updateDate("to", value)}
           />
-        </label>
+        </div>
       </div>
 
       <div className={styles.filterGroup}>

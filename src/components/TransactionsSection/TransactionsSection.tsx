@@ -25,6 +25,7 @@ import {
   formatTehranDateTime,
   getTransactionStatusLabel,
   getTransactionStatusTone,
+  toEnglishDigits,
   type TransactionStatusTone,
 } from "../../utils/transactionPresentation";
 
@@ -309,7 +310,7 @@ function TransactionsSection() {
           <h2>تراکنش‌ها</h2>
           {!isLoading && !error && (
             <span className={styles.transactionCount}>
-              {total.toLocaleString("fa-IR")} تراکنش
+              {total.toLocaleString("en-US")} تراکنش
             </span>
           )}
         </div>
@@ -352,7 +353,7 @@ function TransactionsSection() {
                       className={styles.clickableRow}
                       role="link"
                       tabIndex={0}
-                      aria-label={`نمایش جزئیات تراکنش ${transaction.orderId}`}
+                      aria-label={`نمایش جزئیات تراکنش ${toEnglishDigits(transaction.orderId)}`}
                       onClick={() =>
                         navigate(
                           `/transactions/${encodeURIComponent(transaction.id)}`,
@@ -388,10 +389,10 @@ function TransactionsSection() {
                         </span>
                       </td>
                       <td className={styles.orderId} dir="ltr">
-                        {transaction.orderId}
+                        {toEnglishDigits(transaction.orderId)}
                       </td>
                       <td className={styles.cardInfo} dir="ltr">
-                        {transaction.card.brand} ···· {transaction.card.last4}
+                        {transaction.card.brand} ···· {toEnglishDigits(transaction.card.last4)}
                       </td>
                       <td className={styles.date}>
                         {formatTehranDateTime(transaction.createdAt)}
@@ -425,12 +426,12 @@ function TransactionsSection() {
                     <dl className={styles.cardDetails}>
                       <div>
                         <dt>شماره سفارش</dt>
-                        <dd dir="ltr">{transaction.orderId}</dd>
+                        <dd dir="ltr">{toEnglishDigits(transaction.orderId)}</dd>
                       </div>
                       <div>
                         <dt>کارت</dt>
                         <dd dir="ltr">
-                          {transaction.card.brand} ···· {transaction.card.last4}
+                          {transaction.card.brand} ···· {toEnglishDigits(transaction.card.last4)}
                         </dd>
                       </div>
                       <div>

@@ -16,23 +16,12 @@
   font-weight: 600;
 }
 
-.filterGroup > label {
+.dateFilter {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-1);
   color: var(--color-text-secondary);
   font-size: 0.85rem;
-}
-
-.filterGroup input[type="date"] {
-  width: 100%;
-  min-height: 40px;
-  padding: var(--spacing-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-background);
-  color: var(--color-text-primary);
-  font: inherit;
 }
 
 .statusList {

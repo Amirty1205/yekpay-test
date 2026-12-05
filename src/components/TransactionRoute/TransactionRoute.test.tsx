@@ -76,14 +76,15 @@ describe("TransactionRouteView", () => {
     const markup = renderView({ kind: "found", transaction: details() });
 
     expect(markup).toContain("جزئیات تراکنش");
-    expect(markup).toContain("۱۲۳٫۴۵ USD");
+    expect(markup).toContain("$ 123.45");
     expect(markup).toContain("ORD-100001");
     expect(markup).toContain("payment_1");
     expect(markup).toContain("John Doe");
     expect(markup).toContain("john@example.com");
     expect(markup).toContain("Visa");
     expect(markup).toContain("4242");
-    expect(markup).toContain("۱۴۰۵");
+    expect(markup).toContain("1405");
+    expect(markup).not.toMatch(/[۰-۹٠-٩]/);
     expect(markup).toContain("Order payment");
   });
 
@@ -98,8 +99,8 @@ describe("TransactionRouteView", () => {
     expect(markup).toContain("تاریخچه بازپرداخت");
     expect(markup).toContain("refund_1");
     expect(markup).toContain("refund_2");
-    expect(markup).toContain("۱۲٫۳۴ USD");
-    expect(markup).toContain("۵٫۰۰ USD");
+    expect(markup).toContain("$ 12.34");
+    expect(markup).toContain("$ 5.00");
     expect(markup).toContain("در انتظار");
   });
 
@@ -214,7 +215,7 @@ describe("transaction detail refresh", () => {
     const markup = renderView({ kind: "found", transaction: result.transaction });
     expect(markup).toContain("refund_latest");
     expect(markup).toContain("موفق");
-    expect(markup).toContain("۹۸٫۴۵ USD");
+    expect(markup).toContain("$ 98.45");
   });
 
   it("preserves displayed details and exposes an error when refresh fails", async () => {

@@ -15,6 +15,7 @@ import {
   formatTehranDateTime,
   getTransactionStatusLabel,
   getTransactionStatusTone,
+  toEnglishDigits,
   type TransactionStatusTone,
 } from "../../utils/transactionPresentation";
 import { addRefundToTransactionDetails } from "../../utils/refunds";
@@ -138,10 +139,10 @@ export function TransactionRouteView({
                 {transaction.type === "payment" ? "پرداخت" : "بازپرداخت"}
               </DetailItem>
               <DetailItem label="شماره سفارش" dir="ltr">
-                {transaction.orderId}
+                {toEnglishDigits(transaction.orderId)}
               </DetailItem>
               <DetailItem label="شناسه تراکنش" dir="ltr">
-                {transaction.id}
+                {toEnglishDigits(transaction.id)}
               </DetailItem>
               <DetailItem label="تاریخ و ساعت">
                 {formatTehranDateTime(transaction.createdAt)}
@@ -178,7 +179,7 @@ export function TransactionRouteView({
             <dl className={styles.detailsGrid}>
               <DetailItem label="برند کارت">{transaction.card.brand || "—"}</DetailItem>
               <DetailItem label="چهار رقم آخر" dir="ltr">
-                {transaction.card.last4 || "—"}
+                {toEnglishDigits(transaction.card.last4) || "—"}
               </DetailItem>
               <DetailItem label="کشور کارت" dir="ltr">
                 {transaction.card.country || "—"}
@@ -234,7 +235,7 @@ export function TransactionRouteView({
                         {formatTehranDateTime(refund.createdAt)}
                       </DetailItem>
                       <DetailItem label="شناسه تراکنش" dir="ltr">
-                        {refund.id}
+                        {toEnglishDigits(refund.id)}
                       </DetailItem>
                     </li>
                   ))}

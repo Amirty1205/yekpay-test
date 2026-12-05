@@ -1,8 +1,228 @@
 import { generateTransactions } from "./transactionGenerator";
 import type { Transaction } from "../types/transactions";
 
-// Generate 3,000 transactions when the app starts
-let transactions: Transaction[] = generateTransactions(3000);
+const STORAGE_KEY = "yekpay:transaction-store";
+const STORE_VERSION = 1;
+
+interface PersistedTransactionStore {
+  version: typeof STORE_VERSION;
+  transactions: Transaction[];
+  nextRefundId: number;
+  nextGeneratedId: number;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0;
+
+const isPositiveSafeInteger = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+
+const isTransaction = (value: unknown): value is Transaction => {
+  if (!isRecord(value) || !isRecord(value.customer) || !isRecord(value.card)) {
+    return false;
+  }
+
+  return (
+    isNonEmptyString(value.id) &&
+    (value.type === "payment" || value.type === "refund") &&
+    (value.parentId === null || isNonEmptyString(value.parentId)) &&
+    isNonEmptyString(value.status) &&
+    typeof value.amount === "string" &&
+    /^[1-9]\d*$/.test(value.amount) &&
+    typeof value.fee === "string" &&
+    /^\d+$/.test(value.fee) &&
+    isNonEmptyString(value.currency) &&
+    typeof value.createdAt === "string" &&
+    Number.isFinite(Date.parse(value.createdAt)) &&
+    isNonEmptyString(value.orderId) &&
+    isNonEmptyString(value.customer.name) &&
+    isNonEmptyString(value.customer.email) &&
+    isNonEmptyString(value.customer.country) &&
+    isNonEmptyString(value.card.brand) &&
+    isNonEmptyString(value.card.last4) &&
+    isNonEmptyString(value.card.country) &&
+    (typeof value.description === "string" || value.description === null)
+  );
+};
+
+const isTransactionList = (value: unknown): value is Transaction[] => {
+  if (!Array.isArray(value) || value.length === 0) return false;
+
+  const ids = new Set<string>();
+  const validTransactions: Transaction[] = [];
+
+  for (const item of value) {
+    if (!isTransaction(item) || ids.has(item.id)) return false;
+    ids.add(item.id);
+    validTransactions.push(item);
+  }
+
+  const transactionsById = new Map(
+    validTransactions.map((transaction) => [transaction.id, transaction]),
+  );
+
+  return validTransactions.every(
+    (transaction) =>
+      transaction.type === "payment"
+        ? transaction.parentId === null
+        : transaction.parentId !== null &&
+          transactionsById.get(transaction.parentId)?.type === "payment",
+  );
+};
+
+const getNextIdForPrefix = (
+  transactions: Transaction[],
+  prefix: string,
+): number | null => {
+  let nextId = 1;
+
+  for (const transaction of transactions) {
+    if (!transaction.id.startsWith(prefix)) continue;
+
+    const suffix = transaction.id.slice(prefix.length);
+    if (!/^\d+$/.test(suffix)) continue;
+
+    const sequence = Number(suffix);
+    if (!Number.isSafeInteger(sequence) || sequence >= Number.MAX_SAFE_INTEGER) {
+      return null;
+    }
+
+    nextId = Math.max(nextId, sequence + 1);
+  }
+
+  return nextId;
+};
+
+const getNextCounterValue = (
+  current: number,
+  id: string,
+  prefix: string,
+): number => {
+  if (!id.startsWith(prefix)) return current;
+
+  const suffix = id.slice(prefix.length);
+  if (!/^\d+$/.test(suffix)) return current;
+
+  const sequence = Number(suffix);
+  if (!Number.isSafeInteger(sequence) || sequence >= Number.MAX_SAFE_INTEGER) {
+    return current;
+  }
+
+  return Math.max(current, sequence + 1);
+};
+
+const getStorage = (): Storage | null => {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch (error) {
+    console.warn("[transactionStore] Could not access localStorage.", error);
+    return null;
+  }
+};
+
+const readPersistedStore = (): PersistedTransactionStore | null => {
+  const storage = getStorage();
+
+  if (!storage) return null;
+
+  let savedData: string | null;
+  try {
+    savedData = storage.getItem(STORAGE_KEY);
+  } catch (error) {
+    console.warn("[transactionStore] Could not read saved transactions.", error);
+    return null;
+  }
+
+  if (savedData === null) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(savedData);
+    if (!isRecord(parsed)) {
+      console.warn(
+        "[transactionStore] Ignoring invalid saved transaction data.",
+      );
+      return null;
+    }
+
+    const savedNextRefundId = parsed.nextRefundId;
+    const savedNextGeneratedId = parsed.nextGeneratedId;
+
+    if (
+      parsed.version !== STORE_VERSION ||
+      !isTransactionList(parsed.transactions) ||
+      !isPositiveSafeInteger(savedNextRefundId) ||
+      !isPositiveSafeInteger(savedNextGeneratedId)
+    ) {
+      console.warn(
+        "[transactionStore] Ignoring invalid saved transaction data.",
+      );
+      return null;
+    }
+
+    const nextRefundId = getNextIdForPrefix(parsed.transactions, "refund_");
+    const nextGeneratedId = getNextIdForPrefix(
+      parsed.transactions,
+      "generated_txn_",
+    );
+
+    if (nextRefundId === null || nextGeneratedId === null) {
+      console.warn(
+        "[transactionStore] Ignoring saved data with invalid transaction IDs.",
+      );
+      return null;
+    }
+
+    return {
+      version: STORE_VERSION,
+      transactions: parsed.transactions,
+      nextRefundId: Math.max(savedNextRefundId, nextRefundId),
+      nextGeneratedId: Math.max(
+        savedNextGeneratedId,
+        nextGeneratedId,
+      ),
+    };
+  } catch (error) {
+    console.warn("[transactionStore] Could not parse saved transactions.", error);
+    return null;
+  }
+};
+
+let transactions: Transaction[];
+let nextRefundId = 1;
+let nextGeneratedId = 1;
+let automaticGenerationTimer: ReturnType<typeof setTimeout> | null = null;
+
+const persistStore = (): void => {
+  const storage = getStorage();
+  if (!storage) return;
+
+  const state: PersistedTransactionStore = {
+    version: STORE_VERSION,
+    transactions,
+    nextRefundId,
+    nextGeneratedId,
+  };
+
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (error) {
+    console.warn("[transactionStore] Could not save transactions.", error);
+  }
+};
+
+const savedStore = readPersistedStore();
+
+if (savedStore) {
+  transactions = savedStore.transactions;
+  nextRefundId = savedStore.nextRefundId;
+  nextGeneratedId = savedStore.nextGeneratedId;
+} else {
+  transactions = generateTransactions(3000);
+  persistStore();
+}
 
 // Return all transactions
 export const getTransactions = (): Transaction[] => {
@@ -37,10 +257,6 @@ export const getRefundableAmount = (paymentId: string): bigint => {
 
   return remaining > 0n ? remaining : 0n;
 };
-
-let nextRefundId = 1;
-let nextGeneratedId = 1;
-let automaticGenerationTimer: ReturnType<typeof setTimeout> | null = null;
 
 const getAutomaticGenerationDelay = (): number =>
   5_000 + Math.random() * 10_000;
@@ -78,6 +294,7 @@ export const resetTransactionStore = (): void => {
   transactions = generateTransactions(3000);
   nextRefundId = 1;
   nextGeneratedId = 1;
+  persistStore();
 };
 
 export const createRefund = (
@@ -163,7 +380,22 @@ export const updateRefundStatus = (
 
 // Add a new transaction
 export const addTransaction = (transaction: Transaction): void => {
+  if (transactions.some((item) => item.id === transaction.id)) {
+    throw new Error(`Transaction ID already exists: ${transaction.id}`);
+  }
+
   transactions = [transaction, ...transactions];
+  nextRefundId = getNextCounterValue(
+    nextRefundId,
+    transaction.id,
+    "refund_",
+  );
+  nextGeneratedId = getNextCounterValue(
+    nextGeneratedId,
+    transaction.id,
+    "generated_txn_",
+  );
+  persistStore();
 };
 
 // Update an existing transaction
@@ -171,7 +403,10 @@ export const updateTransaction = (
   id: string,
   updates: Partial<Transaction>,
 ): void => {
+  if (!transactions.some((transaction) => transaction.id === id)) return;
+
   transactions = transactions.map((transaction) =>
     transaction.id === id ? { ...transaction, ...updates } : transaction,
   );
+  persistStore();
 };

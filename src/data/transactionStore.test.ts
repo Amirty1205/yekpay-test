@@ -7,6 +7,11 @@ import {
   vi,
 } from "vitest";
 import type { Transaction } from "../types/transactions";
+import {
+  calculateCurrencyTotals,
+  filterTehranDayTransactions,
+} from "../utils/currencyTotals";
+import { getTehranMidnightIso } from "../utils/tehranDate";
 
 const { generateTransactionsMock } = vi.hoisted(() => ({
   generateTransactionsMock: vi.fn(),
@@ -101,6 +106,37 @@ describe("transactionStore", () => {
     expect(store.getTransactions()).toContainEqual(generatedTransaction);
   });
 
+  it("notifies dashboard and currency-total subscribers about new payments", () => {
+    let dashboardRefreshes = 0;
+    let totals: ReturnType<typeof calculateCurrencyTotals> = [];
+    const unsubscribeDashboard = store.subscribeToTransactionStore(() => {
+      dashboardRefreshes += 1;
+    });
+    const unsubscribeCurrencyTotals = store.subscribeToTransactionStore(
+      (transactions) => {
+        totals = calculateCurrencyTotals(
+          filterTehranDayTransactions(transactions, "2026-12-06"),
+        );
+      },
+    );
+    const generatedPayment: Transaction = {
+      ...mockPayment,
+      id: "generated_txn_1",
+      amount: "12000",
+      createdAt: getTehranMidnightIso("2026-12-06")!,
+    };
+
+    store.addTransaction(generatedPayment);
+
+    expect(dashboardRefreshes).toBe(1);
+    expect(totals).toEqual([{ code: "USD", amount: "12000", count: 1 }]);
+
+    unsubscribeDashboard();
+    unsubscribeCurrencyTotals();
+    store.addTransaction({ ...generatedPayment, id: "generated_txn_2" });
+    expect(dashboardRefreshes).toBe(1);
+  });
+
   it("persists the replacement dataset after a store reset", async () => {
     store.addTransaction({ ...mockPayment, id: "generated_txn_1" });
     store.resetTransactionStore();
@@ -193,25 +229,59 @@ describe("transactionStore", () => {
     expect(store.getTransactions()).toEqual([mockPayment]);
   });
 
-  it("preserves generated ID sequences and schedules only one generator", async () => {
+  it("generates one payment per 5-15 second delay and persists it", async () => {
     store.addTransaction({ ...mockPayment, id: "generated_txn_1" });
     await reloadStore();
 
     vi.useFakeTimers();
-    vi.spyOn(Math, "random").mockReturnValue(0);
+    const random = vi
+      .spyOn(Math, "random")
+      .mockReturnValueOnce(0)
+      .mockReturnValueOnce(0.999999)
+      .mockReturnValue(0);
+    const timeout = vi.spyOn(globalThis, "setTimeout");
+    const initialCount = store.getTransactions().length;
+
+    expect(vi.getTimerCount()).toBe(0);
     store.startAutomaticTransactionGeneration();
     store.startAutomaticTransactionGeneration();
 
     expect(vi.getTimerCount()).toBe(1);
+    expect(Number(timeout.mock.calls[0]?.[1])).toBe(5_000);
 
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(5_000);
 
     const transactions = store.getTransactions();
     const ids = transactions.map((transaction) => transaction.id);
 
+    expect(transactions).toHaveLength(initialCount + 1);
     expect(ids).toContain("generated_txn_2");
     expect(new Set(ids).size).toBe(ids.length);
     expect(vi.getTimerCount()).toBe(1);
+    const nextDelay = Number(timeout.mock.calls[1]?.[1]);
+    expect(nextDelay).toBeGreaterThanOrEqual(5_000);
+    expect(nextDelay).toBeLessThan(15_000);
+
+    await vi.advanceTimersByTimeAsync(Math.ceil(nextDelay));
+    expect(store.getTransactions()).toHaveLength(initialCount + 2);
+    const generatedTransactions = store
+      .getTransactions()
+      .filter((transaction) => transaction.id.startsWith("generated_txn_"));
+    expect(generatedTransactions).toHaveLength(3);
+    expect(
+      new Set(generatedTransactions.map((transaction) => transaction.orderId))
+        .size,
+    ).toBe(3);
+    expect(random).toHaveBeenCalled();
+
+    const savedTransactions = store.getTransactions();
+    store.stopAutomaticTransactionGeneration();
+    await reloadStore();
+
+    expect(store.getTransactions()).toEqual(savedTransactions);
+    expect(
+      new Set(store.getTransactions().map((transaction) => transaction.id)).size,
+    ).toBe(store.getTransactions().length);
   });
 
   it("rejects duplicate transaction IDs", () => {

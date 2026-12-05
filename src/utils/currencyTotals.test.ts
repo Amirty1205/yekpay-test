@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   calculateCurrencyTotals,
   fetchTodaysTransactions,
+  filterTehranDayTransactions,
 } from "./currencyTotals";
 import {
   getNextDate,
@@ -106,6 +107,30 @@ describe("calculateCurrencyTotals", () => {
         refund("refund", "failed", "EUR", "1000"),
       ]),
     ).toEqual([]);
+  });
+});
+
+describe("filterTehranDayTransactions", () => {
+  it("includes the Tehran day start and excludes the next day's start", () => {
+    const date = "2026-12-06";
+    const nextDate = getNextDate(date);
+    const start = getTehranMidnightIso(date);
+    const nextStart = nextDate ? getTehranMidnightIso(nextDate) : null;
+
+    expect(start).not.toBeNull();
+    expect(nextStart).not.toBeNull();
+
+    const transactions = filterTehranDayTransactions(
+      [
+        { ...payment("today", "USD", "1000"), createdAt: start! },
+        { ...payment("tomorrow", "USD", "2000"), createdAt: nextStart! },
+      ],
+      date,
+    );
+
+    expect(transactions.map((transaction) => transaction.id)).toEqual([
+      "today",
+    ]);
   });
 });
 

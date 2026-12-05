@@ -7,10 +7,13 @@ export interface CurrencyTotal {
   count: number;
 }
 
-type CurrencyTransaction = Pick<
+export type CurrencyTransaction = Pick<
   Transaction,
   "id" | "type" | "parentId" | "status" | "amount" | "currency"
 >;
+
+type DatedCurrencyTransaction = CurrencyTransaction &
+  Pick<Transaction, "createdAt">;
 
 interface TransactionsPage {
   items: CurrencyTransaction[];
@@ -18,6 +21,34 @@ interface TransactionsPage {
   size: number;
   total: number;
 }
+
+export const filterTehranDayTransactions = (
+  transactions: readonly DatedCurrencyTransaction[],
+  date = getTehranDate(),
+): CurrencyTransaction[] => {
+  const nextDate = getNextDate(date);
+  const from = getTehranMidnightIso(date);
+  const to = nextDate ? getTehranMidnightIso(nextDate) : null;
+
+  if (!from || !to) return [];
+
+  const startTime = Date.parse(from);
+  const endTime = Date.parse(to);
+
+  return transactions
+    .filter((transaction) => {
+      const createdAt = Date.parse(transaction.createdAt);
+      return createdAt >= startTime && createdAt < endTime;
+    })
+    .map(({ id, type, parentId, status, amount, currency }) => ({
+      id,
+      type,
+      parentId,
+      status,
+      amount,
+      currency,
+    }));
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;

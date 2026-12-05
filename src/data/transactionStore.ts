@@ -3,6 +3,7 @@ import type { Transaction } from "../types/transactions";
 
 const STORAGE_KEY = "yekpay:transaction-store";
 const STORE_VERSION = 1;
+const INITIAL_TRANSACTION_COUNT = 3000;
 
 interface PersistedTransactionStore {
   version: typeof STORE_VERSION;
@@ -10,6 +11,10 @@ interface PersistedTransactionStore {
   nextRefundId: number;
   nextGeneratedId: number;
 }
+
+type TransactionStoreListener = (
+  transactions: readonly Transaction[],
+) => void;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -194,6 +199,7 @@ let transactions: Transaction[];
 let nextRefundId = 1;
 let nextGeneratedId = 1;
 let automaticGenerationTimer: ReturnType<typeof setTimeout> | null = null;
+const transactionStoreListeners = new Set<TransactionStoreListener>();
 
 const persistStore = (): void => {
   const storage = getStorage();
@@ -213,6 +219,24 @@ const persistStore = (): void => {
   }
 };
 
+const notifyTransactionStoreListeners = (): void => {
+  for (const listener of [...transactionStoreListeners]) {
+    listener(transactions);
+  }
+};
+
+const persistAndNotify = (): void => {
+  persistStore();
+  notifyTransactionStoreListeners();
+};
+
+export const subscribeToTransactionStore = (
+  listener: TransactionStoreListener,
+): (() => void) => {
+  transactionStoreListeners.add(listener);
+  return () => transactionStoreListeners.delete(listener);
+};
+
 const savedStore = readPersistedStore();
 
 if (savedStore) {
@@ -220,7 +244,7 @@ if (savedStore) {
   nextRefundId = savedStore.nextRefundId;
   nextGeneratedId = savedStore.nextGeneratedId;
 } else {
-  transactions = generateTransactions(3000);
+  transactions = generateTransactions(INITIAL_TRANSACTION_COUNT);
   persistStore();
 }
 
@@ -273,9 +297,11 @@ const scheduleAutomaticTransactionGeneration = (): void => {
     const [generated] = generateTransactions(1);
 
     if (generated) {
+      const generatedSequence = nextGeneratedId++;
       addTransaction({
         ...generated,
-        id: `generated_txn_${nextGeneratedId++}`,
+        id: `generated_txn_${generatedSequence}`,
+        orderId: `ORD-${100_000 + INITIAL_TRANSACTION_COUNT + generatedSequence - 1}`,
         createdAt: new Date().toISOString(),
       });
     }
@@ -291,10 +317,10 @@ export const startAutomaticTransactionGeneration = (): void => {
 
 export const resetTransactionStore = (): void => {
   stopAutomaticTransactionGeneration();
-  transactions = generateTransactions(3000);
+  transactions = generateTransactions(INITIAL_TRANSACTION_COUNT);
   nextRefundId = 1;
   nextGeneratedId = 1;
-  persistStore();
+  persistAndNotify();
 };
 
 export const createRefund = (
@@ -395,7 +421,7 @@ export const addTransaction = (transaction: Transaction): void => {
     transaction.id,
     "generated_txn_",
   );
-  persistStore();
+  persistAndNotify();
 };
 
 // Update an existing transaction
@@ -408,5 +434,5 @@ export const updateTransaction = (
   transactions = transactions.map((transaction) =>
     transaction.id === id ? { ...transaction, ...updates } : transaction,
   );
-  persistStore();
+  persistAndNotify();
 };

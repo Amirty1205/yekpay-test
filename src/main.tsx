@@ -1,7 +1,23 @@
 import { StrictMode } from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
+import {
+  startAutomaticTransactionGeneration,
+  stopAutomaticTransactionGeneration,
+} from "./data/transactionStore";
 import "./index.css";
+
+let transactionGenerationLifecycleInstalled = false;
+
+const startTransactionGeneration = (): void => {
+  startAutomaticTransactionGeneration();
+
+  if (transactionGenerationLifecycleInstalled) return;
+
+  window.addEventListener("pagehide", stopAutomaticTransactionGeneration);
+  window.addEventListener("pageshow", startTransactionGeneration);
+  transactionGenerationLifecycleInstalled = true;
+};
 
 async function enableMocking() {
   const { worker } = await import("./mocks/browser");
@@ -15,6 +31,7 @@ async function enableMocking() {
 enableMocking()
   .then(async () => {
     const { default: App } = await import("./App.tsx");
+    startTransactionGeneration();
 
     ReactDOM.createRoot(document.getElementById("root")!).render(
       <StrictMode>

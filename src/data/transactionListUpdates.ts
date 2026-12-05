@@ -69,6 +69,9 @@ export const applyTransactionStoreChange = (
 
   if (change.type === "added") {
     if (!matchesQuery(change.transaction, query)) return current;
+    if (current.items.some((item) => item.id === change.transaction.id)) {
+      return current;
+    }
 
     return {
       items:

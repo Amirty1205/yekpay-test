@@ -226,4 +226,62 @@ describe("applyTransactionStoreChange", () => {
     expect(updated.items[1]).toBe(payment);
     expect(updated.total).toBe(2);
   });
+
+  it("lists multiple refunds separately without duplicating their payment or rows", () => {
+    const payment = createPayment("payment", "2026-12-06T12:00:00.000Z");
+    const firstRefund = createRefund(payment, "refund_1", "pending");
+    const secondRefund = createRefund(payment, "refund_2", "pending");
+    const queryWithSearch = { ...query, q: payment.orderId };
+
+    const withFirstRefund = applyTransactionStoreChange(
+      { items: [payment], total: 1 },
+      addChange(firstRefund, [firstRefund, payment]),
+      queryWithSearch,
+    );
+    const withBothRefunds = applyTransactionStoreChange(
+      withFirstRefund,
+      addChange(secondRefund, [secondRefund, firstRefund, payment]),
+      queryWithSearch,
+    );
+    const duplicateAddition = applyTransactionStoreChange(
+      withBothRefunds,
+      addChange(secondRefund, [secondRefund, firstRefund, payment]),
+      queryWithSearch,
+    );
+
+    expect(withBothRefunds.items.map(({ id }) => id)).toEqual([
+      "refund_2",
+      "refund_1",
+      payment.id,
+    ]);
+    expect(
+      withBothRefunds.items
+        .filter((transaction) => transaction.type === "refund")
+        .map(({ parentId }) => parentId),
+    ).toEqual([payment.id, payment.id]);
+    expect(withBothRefunds.total).toBe(3);
+    expect(duplicateAddition).toBe(withBothRefunds);
+
+    const succeededRefund = { ...firstRefund, status: "succeeded" };
+    const afterTransition = applyTransactionStoreChange(
+      withBothRefunds,
+      {
+        type: "updated",
+        previous: firstRefund,
+        transaction: succeededRefund,
+        snapshot: [secondRefund, succeededRefund, payment],
+      },
+      queryWithSearch,
+    );
+
+    expect(afterTransition.items).toHaveLength(3);
+    expect(afterTransition.items[0]).toBe(secondRefund);
+    expect(afterTransition.items[1]).toMatchObject({
+      id: firstRefund.id,
+      type: "refund",
+      status: "succeeded",
+    });
+    expect(afterTransition.items[2]).toBe(payment);
+    expect(afterTransition.total).toBe(3);
+  });
 });

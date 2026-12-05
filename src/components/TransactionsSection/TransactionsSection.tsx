@@ -94,7 +94,7 @@ const statusClassNames: Record<TransactionStatusTone, string> = {
 const getStatusClassName = (status: string): string =>
   `${styles.statusBadge} ${statusClassNames[getTransactionStatusTone(status)]}`;
 
-function TransactionTypeIndicator({
+export function TransactionTypeIndicator({
   type,
 }: {
   type: Transaction["type"];

@@ -198,10 +198,33 @@ describe("transactionStore", () => {
         .getTransactions()
         .find((transaction) => transaction.id === failedRefund!.id)?.status,
     ).toBe("failed");
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === "payment_1")?.status,
+    ).toBe("partially_refunded");
     expect(store.getRefundableAmount("payment_1")).toBe(6000n);
     expect(store.createRefund("payment_1", "1000", "Another refund")?.id).toBe(
       "refund_3",
     );
+  });
+
+  it("publishes each registered refund to the transaction-list subscribers", () => {
+    const addedTransactions: Transaction[] = [];
+    const unsubscribe = store.subscribeToTransactionStore((change) => {
+      if (change.type === "added") addedTransactions.push(change.transaction);
+    });
+
+    const refund = store.createRefund("payment_1", "1000", "Test refund");
+
+    unsubscribe();
+    expect(refund).not.toBeNull();
+    expect(addedTransactions).toEqual([refund]);
+    expect(addedTransactions[0]).toMatchObject({
+      type: "refund",
+      parentId: "payment_1",
+      status: "pending",
+    });
   });
 
   it("resumes a pending refund lifecycle after reinitialization without duplicate timers", async () => {
@@ -234,6 +257,11 @@ describe("transactionStore", () => {
         .find((transaction) => transaction.id === refund?.id)?.status,
     ).toBe("succeeded");
     expect(store.getRefundableAmount("payment_1")).toBe(6000n);
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === "payment_1")?.status,
+    ).toBe("partially_refunded");
     expect(random).toHaveBeenCalled();
     expect(JSON.parse(storageData.get(storageKey) ?? "{}")).toMatchObject({
       transactions: expect.arrayContaining([
@@ -457,6 +485,11 @@ describe("transactionStore", () => {
     expect(refund?.amount).toBe("4000");
     expect(refund?.parentId).toBe("payment_1");
     expect(store.getRefundableAmount("payment_1")).toBe(6000n);
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === "payment_1")?.status,
+    ).toBe("succeeded");
   });
 
   it("rejects a refund exceeding the remaining refundable amount", () => {
@@ -490,6 +523,54 @@ describe("transactionStore", () => {
 
     expect(payment?.status).toBe("refunded");
     expect(store.getRefundableAmount("payment_1")).toBe(0n);
+  });
+
+  it("accumulates successful partial refunds and preserves the final status", async () => {
+    const firstRefund = store.createRefund(
+      "payment_1",
+      "4000",
+      "First partial refund",
+    );
+    const secondRefund = store.createRefund(
+      "payment_1",
+      "6000",
+      "Second partial refund",
+    );
+
+    expect(firstRefund).not.toBeNull();
+    expect(secondRefund).not.toBeNull();
+
+    store.updateRefundStatus(firstRefund!.id, "succeeded");
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === "payment_1")?.status,
+    ).toBe("partially_refunded");
+
+    store.updateRefundStatus(secondRefund!.id, "succeeded");
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === "payment_1")?.status,
+    ).toBe("refunded");
+    expect(store.getRefundableAmount("payment_1")).toBe(0n);
+
+    await reloadStore();
+
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === "payment_1")?.status,
+    ).toBe("refunded");
+    expect(
+      store
+        .getTransactions()
+        .filter(
+          (transaction) =>
+            transaction.type === "refund" &&
+            transaction.parentId === "payment_1",
+        ),
+    ).toHaveLength(2);
   });
 
   it("restores the refundable amount when a refund fails", () => {

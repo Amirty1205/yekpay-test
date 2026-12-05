@@ -157,6 +157,19 @@ describe("TransactionRouteView", () => {
     expect(markup).not.toContain("درخواست بازپرداخت");
   });
 
+  it("provides navigation from a refund to its original payment", () => {
+    const markup = renderView({
+      kind: "found",
+      transaction: details({
+        ...refund("refund_child", "500"),
+        refunds: [],
+      }),
+    });
+
+    expect(markup).toContain('href="/transactions/payment_1"');
+    expect(markup).toContain("مشاهده پرداخت اصلی");
+  });
+
   it("renders a refund form only for eligible payments", () => {
     const eligibleMarkup = renderView({
       kind: "found",
@@ -171,6 +184,7 @@ describe("TransactionRouteView", () => {
     expect(eligibleMarkup).toContain("بازپرداخت کامل");
     expect(eligibleMarkup).toContain("بازپرداخت جزئی");
     expect(eligibleMarkup).toContain("دلیل بازپرداخت");
+    expect(eligibleMarkup).not.toContain("مشاهده پرداخت اصلی");
     expect(pendingMarkup).toContain(
       "این تراکنش برای بازپرداخت واجد شرایط نیست یا مانده قابل بازپرداختی ندارد.",
     );

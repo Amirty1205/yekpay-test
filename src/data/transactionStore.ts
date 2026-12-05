@@ -467,6 +467,16 @@ export const getSuccessfulRefundedAmount = (paymentId: string): bigint => {
     .reduce((total, refund) => total + BigInt(refund.amount), 0n);
 };
 
+const getPaymentStatusFromRefunds = (
+  payment: Transaction,
+): "succeeded" | "partially_refunded" | "refunded" => {
+  const refundedAmount = getSuccessfulRefundedAmount(payment.id);
+  if (refundedAmount === 0n) return "succeeded";
+  return refundedAmount >= BigInt(payment.amount)
+    ? "refunded"
+    : "partially_refunded";
+};
+
 export const updateRefundStatus = (
   refundId: string,
   status: "succeeded" | "failed",
@@ -489,13 +499,8 @@ export const updateRefundStatus = (
 
   if (!payment) return;
 
-  const totalRefunded = getSuccessfulRefundedAmount(payment.id);
-
   updateTransaction(payment.id, {
-    status:
-      totalRefunded >= BigInt(payment.amount)
-        ? "refunded"
-        : "partially_refunded",
+    status: getPaymentStatusFromRefunds(payment),
   });
 };
 

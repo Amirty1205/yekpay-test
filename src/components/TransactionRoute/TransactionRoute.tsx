@@ -153,6 +153,14 @@ export function TransactionRouteView({
                 </DetailItem>
               )}
             </dl>
+            {transaction.type === "refund" && transaction.parentId && (
+              <Link
+                to={`/transactions/${encodeURIComponent(transaction.parentId)}`}
+                className={styles.backLink}
+              >
+                مشاهده پرداخت اصلی
+              </Link>
+            )}
           </section>
 
           <section className={styles.panel}>

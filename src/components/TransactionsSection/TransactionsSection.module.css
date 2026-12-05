@@ -3,6 +3,7 @@
   z-index: 1;
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
+  direction: ltr;
   gap: var(--spacing-6);
   width: 100%;
   max-width: 1440px;
@@ -12,10 +13,184 @@
 
 .filterPanel {
   min-width: 0;
+  direction: rtl;
 }
 
 .transactionList {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  direction: rtl;
+}
+
+.listHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+}
+
+.listHeader h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.transactionCount {
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+}
+
+.tableContainer {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-background);
+}
+
+.table {
+  width: 100%;
+  min-width: 830px;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+.table th {
+  padding: var(--spacing-3);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table td {
+  padding: var(--spacing-3);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.customerInfo,
+.cardCustomer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.customerName,
+.cardCustomer strong {
+  font-weight: 600;
+}
+
+.customerEmail,
+.cardCustomer span,
+.date {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+}
+
+.customerEmail,
+.amount,
+.orderId,
+.cardInfo {
+  text-align: right;
+}
+
+.amount {
+  font-weight: 600;
+}
+
+.orderId,
+.cardInfo {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+}
+
+.paymentType,
+.refundType {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.paymentType {
+  color: var(--color-primary-hover);
+}
+
+.refundType {
+  color: #64748b;
+}
+
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px var(--spacing-2);
+  border-radius: var(--radius-md);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.statusSuccess {
+  background: var(--color-primary-subtle);
+  color: var(--color-primary-hover);
+}
+
+.statusPending {
+  background: #fff7e6;
+  color: #8a5a00;
+}
+
+.statusFailed {
+  background: #fef2f2;
+  color: #a63131;
+}
+
+.statusReview,
+.statusRefunded,
+.statusUnknown {
+  background: var(--color-surface-hover);
+  color: var(--color-text-secondary);
+}
+
+.statusPartial {
+  background: #ecfdf5;
+  color: #087a55;
+}
+
+.mobileCards {
+  display: none;
+}
+
+.stateMessage,
+.errorState {
+  margin: 0;
+  padding: var(--spacing-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-background);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.errorState p {
+  margin: 0 0 var(--spacing-3);
+}
+
+.errorState button {
+  min-height: 40px;
+  padding: 0 var(--spacing-4);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-lg);
+  background: var(--color-primary-subtle);
+  color: var(--color-primary-hover);
+  font: inherit;
+  cursor: pointer;
 }
 
 .desktopSearch {
@@ -96,6 +271,7 @@
   display: flex;
   align-items: flex-end;
   background: rgb(0 0 0 / 35%);
+  direction: rtl;
 }
 
 .filterSheet {
@@ -157,6 +333,87 @@
 
   .filterPanel {
     display: none;
+  }
+
+  .transactionList {
+    gap: var(--spacing-3);
+  }
+
+  .tableContainer {
+    display: none;
+  }
+
+  .mobileCards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .transactionCard {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-3);
+    padding: var(--spacing-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-background);
+  }
+
+  .cardHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-2);
+  }
+
+  .cardCustomer {
+    align-items: flex-start;
+    min-width: 0;
+  }
+
+  .cardCustomer span {
+    align-self: stretch;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+
+  .cardAmount {
+    color: var(--color-text-primary);
+    font-size: 1.15rem;
+    font-weight: 700;
+    text-align: right;
+  }
+
+  .cardDetails {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--spacing-3);
+    margin: 0;
+  }
+
+  .cardDetails > div:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .cardDetails dt {
+    margin-bottom: var(--spacing-1);
+    color: var(--color-text-secondary);
+    font-size: 0.72rem;
+  }
+
+  .cardDetails dd {
+    margin: 0;
+    color: var(--color-text-primary);
+    font-size: 0.78rem;
+    overflow-wrap: anywhere;
+  }
+
+  .cardDetails dd[dir="ltr"] {
+    text-align: right;
   }
 }
 

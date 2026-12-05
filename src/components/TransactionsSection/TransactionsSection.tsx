@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import { Search, SlidersHorizontal, X } from "lucide-react";
+import {
+  CreditCard,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import FilterControls, { type TransactionFilters } from "./FilterControls";
 import styles from "./TransactionsSection.module.css";
 import type { Transaction } from "../../types/transactions";
@@ -8,6 +14,12 @@ import {
   getTehranDate,
   getTehranMidnightIso,
 } from "../../utils/tehranDate";
+import {
+  formatMoney,
+  getTransactionStatusLabel,
+  getTransactionStatusTone,
+  type TransactionStatusTone,
+} from "../../utils/transactionPresentation";
 
 interface TransactionsResponse {
   items: Transaction[];
@@ -59,6 +71,53 @@ const isTransactionsResponse = (
   typeof value.size === "number" &&
   typeof value.total === "number";
 
+const formatTransactionDate = (createdAt: string): string => {
+  const date = new Date(createdAt);
+  if (!Number.isFinite(date.getTime())) return "نامشخص";
+
+  return new Intl.DateTimeFormat("fa-IR", {
+    timeZone: "Asia/Tehran",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
+};
+
+const statusClassNames: Record<TransactionStatusTone, string> = {
+  success: styles.statusSuccess,
+  pending: styles.statusPending,
+  failed: styles.statusFailed,
+  review: styles.statusReview,
+  partial: styles.statusPartial,
+  refunded: styles.statusRefunded,
+  unknown: styles.statusUnknown,
+};
+
+const getStatusClassName = (status: string): string =>
+  `${styles.statusBadge} ${statusClassNames[getTransactionStatusTone(status)]}`;
+
+function TransactionTypeIndicator({
+  type,
+}: {
+  type: Transaction["type"];
+}) {
+  const isRefund = type === "refund";
+
+  return (
+    <span className={isRefund ? styles.refundType : styles.paymentType}>
+      {isRefund ? (
+        <RotateCcw size={14} aria-hidden="true" />
+      ) : (
+        <CreditCard size={14} aria-hidden="true" />
+      )}
+      {isRefund ? "بازپرداخت" : "پرداخت"}
+    </span>
+  );
+}
+
 function TransactionsSection() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
@@ -68,6 +127,7 @@ function TransactionsSection() {
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   const statusQuery = filters.statuses.join(",");
   const searchQuery = search.trim();
@@ -139,7 +199,7 @@ function TransactionsSection() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [filters.from, filters.to, searchQuery, statusQuery]);
+  }, [filters.from, filters.to, retryCount, searchQuery, statusQuery]);
 
   const clearFilters = () => {
     setFilters(createInitialFilters());
@@ -204,7 +264,122 @@ function TransactionsSection() {
           )}
         </div>
 
-        {/* Transaction list will go here */}
+        <div className={styles.listHeader}>
+          <h2>تراکنش‌ها</h2>
+          {!isLoading && !error && (
+            <span className={styles.transactionCount}>
+              {total.toLocaleString("fa-IR")} تراکنش
+            </span>
+          )}
+        </div>
+
+        {isLoading ? (
+          <p className={styles.stateMessage} role="status">
+            در حال دریافت تراکنش‌ها...
+          </p>
+        ) : error ? (
+          <div className={styles.errorState} role="alert">
+            <p>{error}</p>
+            <button
+              type="button"
+              onClick={() => setRetryCount((count) => count + 1)}
+            >
+              تلاش دوباره
+            </button>
+          </div>
+        ) : transactions.length === 0 ? (
+          <p className={styles.stateMessage}>تراکنشی برای این فیلترها پیدا نشد.</p>
+        ) : (
+          <>
+            <div className={styles.tableContainer}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th scope="col">نوع</th>
+                    <th scope="col">مشتری</th>
+                    <th scope="col">مبلغ</th>
+                    <th scope="col">وضعیت</th>
+                    <th scope="col">شماره سفارش</th>
+                    <th scope="col">کارت</th>
+                    <th scope="col">تاریخ و ساعت</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {transactions.map((transaction) => (
+                    <tr key={transaction.id}>
+                      <td>
+                        <TransactionTypeIndicator type={transaction.type} />
+                      </td>
+                      <td>
+                        <div className={styles.customerInfo}>
+                          <span className={styles.customerName}>
+                            {transaction.customer.name || "نامشخص"}
+                          </span>
+                          <span className={styles.customerEmail} dir="ltr">
+                            {transaction.customer.email}
+                          </span>
+                        </div>
+                      </td>
+                      <td className={styles.amount} dir="ltr">
+                        {formatMoney(transaction.amount, transaction.currency)}
+                      </td>
+                      <td>
+                        <span className={getStatusClassName(transaction.status)}>
+                          {getTransactionStatusLabel(transaction.status)}
+                        </span>
+                      </td>
+                      <td className={styles.orderId} dir="ltr">
+                        {transaction.orderId}
+                      </td>
+                      <td className={styles.cardInfo} dir="ltr">
+                        {transaction.card.brand} ···· {transaction.card.last4}
+                      </td>
+                      <td className={styles.date}>
+                        {formatTransactionDate(transaction.createdAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <ul className={styles.mobileCards}>
+              {transactions.map((transaction) => (
+                <li className={styles.transactionCard} key={transaction.id}>
+                  <div className={styles.cardHeader}>
+                    <TransactionTypeIndicator type={transaction.type} />
+                    <span className={getStatusClassName(transaction.status)}>
+                      {getTransactionStatusLabel(transaction.status)}
+                    </span>
+                  </div>
+                  <div className={styles.cardCustomer}>
+                    <strong>{transaction.customer.name || "نامشخص"}</strong>
+                    <span dir="ltr">{transaction.customer.email}</span>
+                  </div>
+                  <div className={styles.cardAmount} dir="ltr">
+                    {formatMoney(transaction.amount, transaction.currency)}
+                  </div>
+                  <dl className={styles.cardDetails}>
+                    <div>
+                      <dt>شماره سفارش</dt>
+                      <dd dir="ltr">{transaction.orderId}</dd>
+                    </div>
+                    <div>
+                      <dt>کارت</dt>
+                      <dd dir="ltr">
+                        {transaction.card.brand} ···· {transaction.card.last4}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>تاریخ و ساعت</dt>
+                      <dd>{formatTransactionDate(transaction.createdAt)}</dd>
+                    </div>
+                  </dl>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
 
       {filterSheetOpen && (
@@ -236,13 +411,6 @@ function TransactionsSection() {
         </div>
       )}
 
-      {isLoading && <p role="status">در حال دریافت تراکنش‌ها...</p>}
-      {error && <p role="alert">{error}</p>}
-      {!isLoading && !error && (
-        <p role="status">
-          {transactions.length} مورد از {total} تراکنش دریافت شد.
-        </p>
-      )}
     </section>
   );
 }

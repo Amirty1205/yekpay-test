@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   DollarSign,
@@ -11,9 +11,12 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import styles from "./OverviewHeader.module.css";
+import { subscribeToTransactionStore } from "../../data/transactionStore";
+import type { Transaction } from "../../types/transactions";
 import {
   calculateCurrencyTotals,
   fetchTodaysTransactions,
+  filterTehranDayTransactions,
   type CurrencyTotal,
 } from "../../utils/currencyTotals";
 import { formatMoney } from "../../utils/transactionPresentation";
@@ -92,27 +95,57 @@ function OverviewHeader() {
     kind: "loading",
   });
   const [retryCount, setRetryCount] = useState(0);
+  const storeRevision = useRef(0);
+  const latestStoreSnapshot = useRef<readonly Transaction[] | null>(null);
 
   const retry = () => {
     setCurrencyState({ kind: "loading" });
     setRetryCount((count) => count + 1);
   };
 
+  useEffect(
+    () =>
+      subscribeToTransactionStore((transactions) => {
+        latestStoreSnapshot.current = transactions;
+        storeRevision.current += 1;
+        const todaysTransactions = filterTehranDayTransactions(transactions);
+        setCurrencyState({
+          kind: "loaded",
+          totals: calculateCurrencyTotals(todaysTransactions),
+        });
+      }),
+    [],
+  );
+
   useEffect(() => {
     const controller = new AbortController();
     let isCurrentRequest = true;
+    const requestStoreRevision = storeRevision.current;
 
     const loadTotals = async () => {
       try {
-        const transactions = await fetchTodaysTransactions(controller.signal);
+        const apiTransactions = await fetchTodaysTransactions(
+          controller.signal,
+        );
         if (isCurrentRequest) {
+          const currentTransactions =
+            storeRevision.current !== requestStoreRevision &&
+            latestStoreSnapshot.current
+              ? filterTehranDayTransactions(latestStoreSnapshot.current)
+              : apiTransactions;
           setCurrencyState({
             kind: "loaded",
-            totals: calculateCurrencyTotals(transactions),
+            totals: calculateCurrencyTotals(currentTransactions),
           });
         }
       } catch (requestError) {
         if (!isCurrentRequest) return;
+        if (
+          storeRevision.current !== requestStoreRevision &&
+          latestStoreSnapshot.current
+        ) {
+          return;
+        }
         if (
           requestError instanceof DOMException &&
           requestError.name === "AbortError"

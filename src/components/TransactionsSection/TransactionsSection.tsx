@@ -9,6 +9,7 @@ import {
 import { Link, useNavigate } from "react-router-dom";
 import FilterControls, { type TransactionFilters } from "./FilterControls";
 import styles from "./TransactionsSection.module.css";
+import { subscribeToTransactionStore } from "../../data/transactionStore";
 import type { Transaction } from "../../types/transactions";
 import {
   getNextDate,
@@ -116,9 +117,18 @@ function TransactionsSection() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+  const [storeRevision, setStoreRevision] = useState(0);
 
   const statusQuery = filters.statuses.join(",");
   const searchQuery = search.trim();
+
+  useEffect(
+    () =>
+      subscribeToTransactionStore(() => {
+        setStoreRevision((revision) => revision + 1);
+      }),
+    [],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -187,7 +197,14 @@ function TransactionsSection() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [filters.from, filters.to, retryCount, searchQuery, statusQuery]);
+  }, [
+    filters.from,
+    filters.to,
+    retryCount,
+    searchQuery,
+    statusQuery,
+    storeRevision,
+  ]);
 
   const clearFilters = () => {
     setFilters(createInitialFilters());

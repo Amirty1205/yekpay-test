@@ -110,8 +110,6 @@ export const resetMockApiState = (): void => {
   startAutomaticTransactionGeneration();
 };
 
-startAutomaticTransactionGeneration();
-
 export const handlers = [
   http.get("/api/v1/transactions", async ({ request }) => {
     if (rateLimitExceeded()) {

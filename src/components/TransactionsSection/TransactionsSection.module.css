@@ -3,7 +3,7 @@
   z-index: 1;
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
-  direction: ltr;
+  direction: rtl;
   gap: var(--spacing-6);
   width: 100%;
   max-width: 1440px;

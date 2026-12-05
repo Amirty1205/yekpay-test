@@ -6,6 +6,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
 import FilterControls, { type TransactionFilters } from "./FilterControls";
 import styles from "./TransactionsSection.module.css";
 import type { Transaction } from "../../types/transactions";
@@ -119,6 +120,7 @@ function TransactionTypeIndicator({
 }
 
 function TransactionsSection() {
+  const navigate = useNavigate();
   const [searchOpen, setSearchOpen] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -306,7 +308,25 @@ function TransactionsSection() {
                 </thead>
                 <tbody>
                   {transactions.map((transaction) => (
-                    <tr key={transaction.id}>
+                    <tr
+                      key={transaction.id}
+                      className={styles.clickableRow}
+                      role="link"
+                      tabIndex={0}
+                      aria-label={`نمایش جزئیات تراکنش ${transaction.orderId}`}
+                      onClick={() =>
+                        navigate(
+                          `/transactions/${encodeURIComponent(transaction.id)}`,
+                        )
+                      }
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          navigate(
+                            `/transactions/${encodeURIComponent(transaction.id)}`,
+                          );
+                        }
+                      }}
+                    >
                       <td>
                         <TransactionTypeIndicator type={transaction.type} />
                       </td>
@@ -345,36 +365,41 @@ function TransactionsSection() {
 
             <ul className={styles.mobileCards}>
               {transactions.map((transaction) => (
-                <li className={styles.transactionCard} key={transaction.id}>
-                  <div className={styles.cardHeader}>
-                    <TransactionTypeIndicator type={transaction.type} />
-                    <span className={getStatusClassName(transaction.status)}>
-                      {getTransactionStatusLabel(transaction.status)}
-                    </span>
-                  </div>
-                  <div className={styles.cardCustomer}>
-                    <strong>{transaction.customer.name || "نامشخص"}</strong>
-                    <span dir="ltr">{transaction.customer.email}</span>
-                  </div>
-                  <div className={styles.cardAmount} dir="ltr">
-                    {formatMoney(transaction.amount, transaction.currency)}
-                  </div>
-                  <dl className={styles.cardDetails}>
-                    <div>
-                      <dt>شماره سفارش</dt>
-                      <dd dir="ltr">{transaction.orderId}</dd>
+                <li key={transaction.id}>
+                  <Link
+                    className={styles.transactionCard}
+                    to={`/transactions/${encodeURIComponent(transaction.id)}`}
+                  >
+                    <div className={styles.cardHeader}>
+                      <TransactionTypeIndicator type={transaction.type} />
+                      <span className={getStatusClassName(transaction.status)}>
+                        {getTransactionStatusLabel(transaction.status)}
+                      </span>
                     </div>
-                    <div>
-                      <dt>کارت</dt>
-                      <dd dir="ltr">
-                        {transaction.card.brand} ···· {transaction.card.last4}
-                      </dd>
+                    <div className={styles.cardCustomer}>
+                      <strong>{transaction.customer.name || "نامشخص"}</strong>
+                      <span dir="ltr">{transaction.customer.email}</span>
                     </div>
-                    <div>
-                      <dt>تاریخ و ساعت</dt>
-                      <dd>{formatTransactionDate(transaction.createdAt)}</dd>
+                    <div className={styles.cardAmount} dir="ltr">
+                      {formatMoney(transaction.amount, transaction.currency)}
                     </div>
-                  </dl>
+                    <dl className={styles.cardDetails}>
+                      <div>
+                        <dt>شماره سفارش</dt>
+                        <dd dir="ltr">{transaction.orderId}</dd>
+                      </div>
+                      <div>
+                        <dt>کارت</dt>
+                        <dd dir="ltr">
+                          {transaction.card.brand} ···· {transaction.card.last4}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>تاریخ و ساعت</dt>
+                        <dd>{formatTransactionDate(transaction.createdAt)}</dd>
+                      </div>
+                    </dl>
+                  </Link>
                 </li>
               ))}
             </ul>

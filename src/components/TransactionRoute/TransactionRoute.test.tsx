@@ -104,6 +104,24 @@ describe("TransactionRouteView", () => {
     expect(markup).toContain("در انتظار");
   });
 
+  it("renders transaction, order, card, and refund identifiers with English digits", () => {
+    const markup = renderView({
+      kind: "found",
+      transaction: details({
+        id: "payment_۱۲۳",
+        orderId: "ORD-۱۲۳",
+        card: { ...payment.card, last4: "۴۲۴۲" },
+        refunds: [refund("refund_۱۲۳", "100")],
+      }),
+    });
+
+    expect(markup).toContain("payment_123");
+    expect(markup).toContain("ORD-123");
+    expect(markup).toContain("4242");
+    expect(markup).toContain("refund_123");
+    expect(markup).not.toMatch(/[۰-۹٠-٩]/);
+  });
+
   it("shows an empty state when a payment has no refunds", () => {
     const markup = renderView({
       kind: "found",

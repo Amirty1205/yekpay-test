@@ -363,10 +363,7 @@ const scheduleAutomaticRefundStatusTransition = (
 };
 
 export const stopAutomaticTransactionGeneration = (): void => {
-  if (automaticGenerationTimer !== null) {
-    clearTimeout(automaticGenerationTimer);
-    automaticGenerationTimer = null;
-  }
+  pauseAutomaticTransactionGeneration();
 
   for (const timer of automaticStatusTimers.values()) {
     clearTimeout(timer);
@@ -379,23 +376,19 @@ export const stopAutomaticTransactionGeneration = (): void => {
   automaticRefundStatusTimers.clear();
 };
 
+export const pauseAutomaticTransactionGeneration = (): void => {
+  if (automaticGenerationTimer !== null) {
+    clearTimeout(automaticGenerationTimer);
+    automaticGenerationTimer = null;
+  }
+};
+
+export const isAutomaticTransactionGenerationRunning = (): boolean =>
+  automaticGenerationTimer !== null;
+
 const scheduleAutomaticTransactionGeneration = (): void => {
   automaticGenerationTimer = setTimeout(() => {
-    const [generated] = generateTransactions(1);
-
-    if (generated) {
-      const generatedSequence = nextGeneratedId++;
-      const generatedPayment: Transaction = {
-        ...generated,
-        id: `generated_txn_${generatedSequence}`,
-        orderId: `ORD-${100_000 + INITIAL_TRANSACTION_COUNT + generatedSequence - 1}`,
-        createdAt: new Date().toISOString(),
-        status: "pending",
-      };
-      addTransaction(generatedPayment);
-      scheduleAutomaticStatusTransition(generatedPayment);
-    }
-
+    addGeneratedTransaction();
     scheduleAutomaticTransactionGeneration();
   }, getAutomaticGenerationDelay());
 };
@@ -522,6 +515,24 @@ export const addTransaction = (transaction: Transaction): void => {
     "generated_txn_",
   );
   persistAndNotify({ type: "added", transaction, snapshot: transactions });
+};
+
+export const addGeneratedTransaction = (): Transaction | null => {
+  const [generated] = generateTransactions(1);
+  if (!generated) return null;
+
+  const generatedSequence = nextGeneratedId++;
+  const generatedPayment: Transaction = {
+    ...generated,
+    id: `generated_txn_${generatedSequence}`,
+    orderId: `ORD-${100_000 + INITIAL_TRANSACTION_COUNT + generatedSequence - 1}`,
+    createdAt: new Date().toISOString(),
+    status: "pending",
+  };
+
+  addTransaction(generatedPayment);
+  scheduleAutomaticStatusTransition(generatedPayment);
+  return generatedPayment;
 };
 
 // Update an existing transaction

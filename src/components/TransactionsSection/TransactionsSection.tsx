@@ -1,11 +1,19 @@
+import { useState } from "react";
+import { Search, SlidersHorizontal, X } from "lucide-react";
+import FilterControls, { type TransactionFilters } from "./FilterControls";
+import styles from "./TransactionsSection.module.css";
 
-import { useState } from 'react';
-import { Search, SlidersHorizontal, X } from 'lucide-react';
-import styles from './TransactionsSection.module.css';
+const INITIAL_FILTERS: TransactionFilters = {
+  from: "",
+  to: "",
+  statuses: [],
+};
 
 function TransactionsSection() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState(INITIAL_FILTERS);
 
   return (
     <section className={styles.section}>
@@ -16,12 +24,12 @@ function TransactionsSection() {
             type="search"
             placeholder="جستجوی تراکنش..."
             aria-label="جستجوی تراکنش"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
           />
         </div>
 
-        <div className={styles.filters}>
-          {/* Date and status filters will go here */}
-        </div>
+        <FilterControls filters={filters} onChange={setFilters} />
       </aside>
 
       <div className={styles.transactionList}>
@@ -33,6 +41,8 @@ function TransactionsSection() {
                 type="search"
                 placeholder="جستجوی تراکنش..."
                 aria-label="جستجوی تراکنش"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
               />
               <button
                 type="button"
@@ -52,10 +62,7 @@ function TransactionsSection() {
                 <Search size={20} />
               </button>
 
-              <button
-                type="button"
-                onClick={() => setFilterSheetOpen(true)}
-              >
+              <button type="button" onClick={() => setFilterSheetOpen(true)}>
                 <SlidersHorizontal size={18} />
                 فیلترها
               </button>
@@ -86,7 +93,7 @@ function TransactionsSection() {
               </button>
             </div>
 
-            {/* Filter controls will go here */}
+            <FilterControls filters={filters} onChange={setFilters} />
           </div>
         </div>
       )}

@@ -108,10 +108,17 @@
 }
 
 .sheetHeader {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin: calc(-1 * var(--spacing-4));
   margin-bottom: var(--spacing-4);
+  padding: var(--spacing-4);
+  background: var(--color-background);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .sheetHeader h2 {
@@ -162,16 +169,5 @@
   .filterPanel {
     position: sticky;
     top: var(--spacing-6);
-  }
-  .section {
-    grid-template-columns: minmax(0, 1fr) 280px;
-  }
-
-  .filterPanel {
-    grid-column: 2;
-  }
-
-  .transactionList {
-    grid-column: 1;
   }
 }

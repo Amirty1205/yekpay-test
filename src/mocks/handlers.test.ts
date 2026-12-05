@@ -1,12 +1,5 @@
 import { setupServer } from "msw/node";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Transaction } from "../types/transactions";
 
 vi.mock("../data/transactionGenerator", () => ({
@@ -81,7 +74,7 @@ vi.mock("../data/transactionGenerator", () => ({
 }));
 
 interface PaginationResponse {
-  data: Transaction[];
+  items: Transaction[];
   total: number;
   page: number;
   size: number;
@@ -107,12 +100,15 @@ describe("MSW transaction handlers", () => {
 
     store = await import("../data/transactionStore");
     const mockModule = await import("./handler");
+    mockModule.resetMockApiState();
     server = setupServer(...mockModule.handlers);
     vi.stubGlobal("location", new URL(apiUrl));
     server.listen();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    const mockModule = await import("./handler");
+    mockModule.resetMockApiState();
     server.close();
     vi.clearAllTimers();
     vi.useRealTimers();
@@ -123,7 +119,7 @@ describe("MSW transaction handlers", () => {
   const getWithDelay = async (path: string): Promise<Response> => {
     vi.useFakeTimers();
     const responsePromise = fetch(`${apiUrl}${path}`);
-    await vi.runAllTimersAsync();
+    await vi.advanceTimersByTimeAsync(2_000);
     return responsePromise;
   };
 
@@ -138,25 +134,26 @@ describe("MSW transaction handlers", () => {
       headers.set("Idempotency-Key", idempotencyKey);
     }
 
-    return fetch(`${apiUrl}${path}`, {
+    const responsePromise = fetch(`${apiUrl}${path}`, {
       method: "POST",
       headers,
       body: typeof body === "string" ? body : JSON.stringify(body),
     });
+    await vi.advanceTimersByTimeAsync(8_000);
+    return responsePromise;
   };
 
   describe("GET /api/v1/transactions", () => {
     it("returns paginated transactions", async () => {
-      const response = await getWithDelay(
-        "/api/v1/transactions?page=2&size=2",
-      );
+      const response = await getWithDelay("/api/v1/transactions?page=2&size=2");
       const body = await readJson<PaginationResponse>(response);
 
       expect(response.status).toBe(200);
       expect(body.page).toBe(2);
       expect(body.size).toBe(2);
       expect(body.total).toBe(3);
-      expect(body.data).toHaveLength(1);
+      expect(body.items).toHaveLength(1);
+      expect(body).not.toHaveProperty("data");
     });
 
     it("supports date, status, and search filters", async () => {
@@ -167,7 +164,7 @@ describe("MSW transaction handlers", () => {
 
       expect(response.status).toBe(200);
       expect(body.total).toBe(1);
-      expect(body.data.map((transaction) => transaction.id)).toEqual([
+      expect(body.items.map((transaction) => transaction.id)).toEqual([
         "payment_1",
       ]);
     });
@@ -195,9 +192,7 @@ describe("MSW transaction handlers", () => {
       );
       expect(refundResponse.status).toBe(201);
 
-      const response = await getWithDelay(
-        "/api/v1/transactions/payment_1",
-      );
+      const response = await getWithDelay("/api/v1/transactions/payment_1");
       const body = await readJson<Transaction & { refunds: Transaction[] }>(
         response,
       );
@@ -221,9 +216,7 @@ describe("MSW transaction handlers", () => {
     it("returns a simulated 500 error", async () => {
       vi.spyOn(Math, "random").mockReturnValue(0.01);
 
-      const response = await getWithDelay(
-        "/api/v1/transactions/payment_1",
-      );
+      const response = await getWithDelay("/api/v1/transactions/payment_1");
       const body = await readJson<ErrorResponse>(response);
 
       expect(response.status).toBe(500);
@@ -320,8 +313,9 @@ describe("MSW transaction handlers", () => {
       expect(first.status).toBe(201);
       expect(second.status).toBe(201);
       expect(secondBody).toEqual(firstBody);
-      expect(store.getTransactions().filter((item) => item.type === "refund"))
-        .toHaveLength(1);
+      expect(
+        store.getTransactions().filter((item) => item.type === "refund"),
+      ).toHaveLength(1);
     });
 
     it("returns 409 when an idempotency key is reused with a different body", async () => {
@@ -353,8 +347,9 @@ describe("MSW transaction handlers", () => {
 
       expect(response.status).toBe(500);
       expect(body.message).toBe("Internal server error");
-      expect(store.getTransactions().filter((item) => item.type === "refund"))
-        .toHaveLength(0);
+      expect(
+        store.getTransactions().filter((item) => item.type === "refund"),
+      ).toHaveLength(0);
     });
 
     it("pending refunds reserve refundable balance", async () => {
@@ -408,6 +403,54 @@ describe("MSW transaction handlers", () => {
       expect(store.getRefundableAmount("payment_1")).toBe(6000n);
     });
 
+    it("prevents concurrent refunds from exceeding the payment amount", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+
+      const createRequest = (idempotencyKey: string) =>
+        fetch(`${apiUrl}/api/v1/transactions/payment_1/refunds`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": idempotencyKey,
+          },
+          body: JSON.stringify({
+            amount: "6000",
+            reason: "Concurrent refund test",
+          }),
+        });
+
+      // Start both requests before advancing time.
+      const firstRequest = createRequest("concurrent-refund-1");
+      const secondRequest = createRequest("concurrent-refund-2");
+
+      // Allow both requests to process.
+      await vi.advanceTimersByTimeAsync(8_000);
+
+      const [firstResponse, secondResponse] = await Promise.all([
+        firstRequest,
+        secondRequest,
+      ]);
+
+      const statuses = [firstResponse.status, secondResponse.status].sort();
+
+      expect(statuses).toEqual([201, 422]);
+
+      const refunds = store
+        .getTransactions()
+        .filter(
+          (transaction) =>
+            transaction.type === "refund" &&
+            transaction.parentId === "payment_1",
+        );
+
+      expect(refunds).toHaveLength(1);
+      expect(refunds[0].amount).toBe("6000");
+      expect(refunds[0].status).toBe("pending");
+
+      expect(store.getRefundableAmount("payment_1")).toBe(4000n);
+    });
+
     it("marks a payment refunded after a successful full refund", async () => {
       await postJson(
         "/api/v1/transactions/payment_1/refunds",
@@ -422,6 +465,206 @@ describe("MSW transaction handlers", () => {
 
       expect(payment?.status).toBe("refunded");
       expect(store.getRefundableAmount("payment_1")).toBe(0n);
+    });
+  });
+
+  describe("refund timeout and idempotency", () => {
+    it("returns 201 when processing completes within 8 seconds", async () => {
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+
+      const response = await postJson(
+        "/api/v1/transactions/payment_1/refunds",
+        { amount: "1000", reason: "Fast refund" },
+        "fast-refund",
+      );
+
+      expect(response.status).toBe(201);
+    });
+
+    it("returns 504 without registering a refund when processing exceeds 8 seconds", async () => {
+      vi.spyOn(Math, "random").mockReturnValue(0.99);
+
+      const response = await postJson(
+        "/api/v1/transactions/payment_1/refunds",
+        { amount: "1000", reason: "Slow refund" },
+        "slow-refund",
+      );
+
+      expect(response.status).toBe(504);
+      expect(
+        store.getTransactions().filter((item) => item.type === "refund"),
+      ).toHaveLength(0);
+    });
+
+    it("returns the registered refund on retry after a timeout", async () => {
+      const randomResults = [0.5, 0.5, 0.99, 0.1];
+      vi.spyOn(Math, "random").mockImplementation(
+        () => randomResults.shift() ?? 0.5,
+      );
+
+      const requestBody = { amount: "1000", reason: "Registered timeout" };
+      const firstResponse = await postJson(
+        "/api/v1/transactions/payment_1/refunds",
+        requestBody,
+        "registered-timeout",
+      );
+
+      expect(firstResponse.status).toBe(504);
+
+      const refunds = store
+        .getTransactions()
+        .filter(
+          (transaction) =>
+            transaction.type === "refund" &&
+            transaction.parentId === "payment_1",
+        );
+      expect(refunds).toHaveLength(1);
+      expect(refunds[0].status).toBe("pending");
+
+      const retryResponse = await postJson(
+        "/api/v1/transactions/payment_1/refunds",
+        requestBody,
+        "registered-timeout",
+      );
+      const retriedRefund = await readJson<Transaction>(retryResponse);
+
+      expect(retryResponse.status).toBe(201);
+      expect(retriedRefund.id).toBe(refunds[0].id);
+      expect(
+        store
+          .getTransactions()
+          .filter(
+            (transaction) =>
+              transaction.type === "refund" &&
+              transaction.parentId === "payment_1",
+          ),
+      ).toHaveLength(1);
+    });
+
+    it("allows a retry to create a refund after an unregistered timeout", async () => {
+      vi.spyOn(Math, "random").mockReturnValue(0.99);
+      const timedOut = await postJson(
+        "/api/v1/transactions/payment_1/refunds",
+        { amount: "1000", reason: "Retryable refund" },
+        "retryable-refund",
+      );
+      expect(timedOut.status).toBe(504);
+
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+      const retried = await postJson(
+        "/api/v1/transactions/payment_1/refunds",
+        { amount: "1000", reason: "Retryable refund" },
+        "retryable-refund",
+      );
+
+      expect(retried.status).toBe(201);
+      expect(
+        store.getTransactions().filter((item) => item.type === "refund"),
+      ).toHaveLength(1);
+    });
+  });
+
+  describe("rate limiting", () => {
+    it("accepts five requests and rejects the sixth with Retry-After", async () => {
+      vi.useFakeTimers();
+
+      for (let index = 0; index < 5; index += 1) {
+        const response = await fetch(
+          `${apiUrl}/api/v1/transactions/payment_1/refunds`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ amount: "100", reason: "Rate test" }),
+          },
+        );
+        expect(response.status).not.toBe(429);
+      }
+
+      const limited = await fetch(
+        `${apiUrl}/api/v1/transactions/payment_1/refunds`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ amount: "100", reason: "Rate test" }),
+        },
+      );
+
+      expect(limited.status).toBe(429);
+      expect(limited.headers.get("Retry-After")).toMatch(/^[1-9]\d*$/);
+    });
+
+    it("accepts requests again after the rate-limit window expires", async () => {
+      vi.useFakeTimers();
+
+      for (let index = 0; index < 6; index += 1) {
+        await fetch(`${apiUrl}/api/v1/transactions/payment_1/refunds`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ amount: "100", reason: "Window test" }),
+        });
+      }
+
+      await vi.advanceTimersByTimeAsync(1_001);
+
+      const accepted = await fetch(
+        `${apiUrl}/api/v1/transactions/payment_1/refunds`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ amount: "100", reason: "Window test" }),
+        },
+      );
+
+      expect(accepted.status).not.toBe(429);
+    });
+  });
+
+  describe("automatic transaction generation", () => {
+    it("generates and exposes a valid transaction after 5-15 seconds", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+      const mockModule = await import("./handler");
+      mockModule.resetMockApiState();
+
+      const before = store.getTransactions().length;
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      const generated = store
+        .getTransactions()
+        .find((transaction) => transaction.id.startsWith("generated_txn_"));
+
+      expect(store.getTransactions().length).toBe(before + 1);
+      expect(generated).toBeDefined();
+      expect(generated?.type).toBe("payment");
+      expect(generated?.amount).toMatch(/^[1-9]\d*$/);
+      expect(generated?.customer.email).toContain("@");
+      expect(generated?.card.last4).toMatch(/^\d{4}$/);
+
+      const detail = await getWithDelay(
+        `/api/v1/transactions/${generated?.id}`,
+      );
+      expect(detail.status).toBe(200);
+    });
+
+    it("does not start duplicate generation intervals", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+      const mockModule = await import("./handler");
+      mockModule.resetMockApiState();
+      mockModule.resetMockApiState();
+
+      const before = store.getTransactions().length;
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(store.getTransactions().length).toBe(before + 1);
     });
   });
 });

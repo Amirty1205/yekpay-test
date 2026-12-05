@@ -39,6 +39,46 @@ export const getRefundableAmount = (paymentId: string): bigint => {
 };
 
 let nextRefundId = 1;
+let nextGeneratedId = 1;
+let automaticGenerationTimer: ReturnType<typeof setTimeout> | null = null;
+
+const getAutomaticGenerationDelay = (): number =>
+  5_000 + Math.random() * 10_000;
+
+export const stopAutomaticTransactionGeneration = (): void => {
+  if (automaticGenerationTimer !== null) {
+    clearTimeout(automaticGenerationTimer);
+    automaticGenerationTimer = null;
+  }
+};
+
+const scheduleAutomaticTransactionGeneration = (): void => {
+  automaticGenerationTimer = setTimeout(() => {
+    const [generated] = generateTransactions(1);
+
+    if (generated) {
+      addTransaction({
+        ...generated,
+        id: `generated_txn_${nextGeneratedId++}`,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    scheduleAutomaticTransactionGeneration();
+  }, getAutomaticGenerationDelay());
+};
+
+export const startAutomaticTransactionGeneration = (): void => {
+  if (automaticGenerationTimer !== null) return;
+  scheduleAutomaticTransactionGeneration();
+};
+
+export const resetTransactionStore = (): void => {
+  stopAutomaticTransactionGeneration();
+  transactions = generateTransactions(3000);
+  nextRefundId = 1;
+  nextGeneratedId = 1;
+};
 
 export const createRefund = (
   paymentId: string,
@@ -98,8 +138,9 @@ export const updateRefundStatus = (
       transaction.id === refundId && transaction.type === "refund",
   );
 
-  if (!refund || !refund.parentId) return;
-
+  if (!refund || !refund.parentId || refund.status !== "pending") {
+    return;
+  }
   updateTransaction(refundId, { status });
 
   if (status === "failed") return;

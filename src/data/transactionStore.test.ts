@@ -91,4 +91,20 @@ describe("transactionStore", () => {
     expect(payment?.status).toBe("succeeded");
     expect(store.getRefundableAmount("payment_1")).toBe(10000n);
   });
+
+  it("does not change a refund after it reaches a terminal status", () => {
+    const refund = store.createRefund("payment_1", "4000", "Test refund");
+
+    expect(refund).not.toBeNull();
+
+    store.updateRefundStatus(refund!.id, "succeeded");
+    store.updateRefundStatus(refund!.id, "failed");
+
+    const updatedRefund = store
+      .getTransactions()
+      .find((transaction) => transaction.id === refund!.id);
+
+    expect(updatedRefund?.status).toBe("succeeded");
+    expect(store.getRefundableAmount("payment_1")).toBe(6000n);
+  });
 });

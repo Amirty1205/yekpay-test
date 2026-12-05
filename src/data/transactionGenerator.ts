@@ -4,7 +4,6 @@ import type {
   Currency,
   Customer,
   Transaction,
-  TransactionStatus,
 } from "../types/transactions";
 
 const currencies: Currency[] = [
@@ -17,7 +16,9 @@ const currencies: Currency[] = [
   "KWD",
 ];
 
-const initialStatuses: TransactionStatus[] = [
+type InitialPaymentStatus = "succeeded" | "failed";
+
+const initialStatuses: readonly InitialPaymentStatus[] = [
   "succeeded",
   "succeeded",
   "succeeded",
@@ -42,7 +43,7 @@ const customers: Customer[] = [
 
 const cardBrands = ["Visa", "Mastercard", "Amex"];
 
-const randomItem = <T,>(items: T[]): T =>
+const randomItem = <T,>(items: readonly T[]): T =>
   items[Math.floor(Math.random() * items.length)];
 
 const randomAmount = (currency: Currency): string => {

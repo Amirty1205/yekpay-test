@@ -39,7 +39,7 @@ describe("generateTransactions", () => {
   });
 
   it("generates valid currencies and only terminal initial payment statuses", () => {
-    const transactions = generateTransactions(1000);
+    const transactions = generateTransactions(3000);
 
     const validCurrencies = [
       "EUR", "USD", "GBP", "AED", "TRY", "JPY", "KWD",

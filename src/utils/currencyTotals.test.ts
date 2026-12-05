@@ -1,0 +1,161 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  calculateCurrencyTotals,
+  fetchTodaysTransactions,
+} from "./currencyTotals";
+import {
+  getNextDate,
+  getTehranDate,
+  getTehranMidnightIso,
+} from "./tehranDate";
+import { formatMoney } from "./transactionPresentation";
+
+const payment = (
+  id: string,
+  currency: string,
+  amount: string,
+  status = "succeeded",
+) => ({
+  id,
+  type: "payment" as const,
+  parentId: null,
+  status,
+  amount,
+  currency,
+});
+
+const refund = (
+  id: string,
+  parentId: string,
+  currency: string,
+  amount: string,
+  status = "succeeded",
+) => ({
+  id,
+  type: "refund" as const,
+  parentId,
+  status,
+  amount,
+  currency,
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("calculateCurrencyTotals", () => {
+  it("groups net payment totals by currency and ranks by eligible payment count", () => {
+    const totals = calculateCurrencyTotals([
+      payment("usd-1", "USD", "12345"),
+      payment("usd-2", "USD", "20000"),
+      payment("eur-1", "EUR", "3000"),
+      payment("jpy-1", "JPY", "250"),
+      refund("usd-refund", "usd-1", "USD", "2345"),
+      refund("usd-refund", "usd-1", "USD", "2345"),
+      refund("unrelated", "missing-payment", "USD", "1000"),
+    ]);
+
+    expect(totals).toEqual([
+      { code: "USD", amount: "30000", count: 2 },
+      { code: "EUR", amount: "3000", count: 1 },
+      { code: "JPY", amount: "250", count: 1 },
+    ]);
+  });
+
+  it("excludes refund records, failed and pending payments, and unsettled refunds", () => {
+    const totals = calculateCurrencyTotals([
+      payment("paid", "USD", "10000"),
+      payment("partial", "USD", "8000", "partially_refunded"),
+      payment("fully-refunded", "EUR", "9000", "refunded"),
+      payment("failed", "KWD", "800000", "failed"),
+      payment("pending", "JPY", "5000", "pending"),
+      refund("success", "partial", "USD", "3000"),
+      refund("pending-refund", "paid", "USD", "1000", "pending"),
+      refund("failed-refund", "paid", "USD", "2000", "failed"),
+      refund("full-refund", "fully-refunded", "EUR", "9000"),
+      refund("orphan-refund", "absent", "KWD", "100"),
+    ]);
+
+    expect(totals).toEqual([
+      { code: "USD", amount: "15000", count: 2 },
+      { code: "EUR", amount: "0", count: 1 },
+    ]);
+  });
+
+  it("formats aggregated minor units with JPY and KWD precision", () => {
+    const totals = calculateCurrencyTotals([
+      payment("yen", "JPY", "18000"),
+      payment("dinar", "KWD", "45250"),
+    ]);
+    const amountByCurrency = new Map(
+      totals.map(({ code, amount }) => [code, amount]),
+    );
+
+    expect(formatMoney(amountByCurrency.get("JPY") ?? "", "JPY")).toBe(
+      "۱۸٬۰۰۰ JPY",
+    );
+    expect(formatMoney(amountByCurrency.get("KWD") ?? "", "KWD")).toBe(
+      "۴۵٫۲۵۰ KWD",
+    );
+  });
+
+  it("returns no currency totals when there are no settled payments", () => {
+    expect(
+      calculateCurrencyTotals([
+        payment("failed", "EUR", "1000", "failed"),
+        refund("refund", "failed", "EUR", "1000"),
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe("fetchTodaysTransactions", () => {
+  it("fetches every page using 100-item pages and Tehran day bounds", async () => {
+    const pageOne = Array.from({ length: 100 }, (_, index) =>
+      payment(`payment-${index}`, "USD", "100"),
+    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: pageOne,
+            page: 1,
+            size: 100,
+            total: 101,
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [payment("payment-100", "USD", "100")],
+            page: 2,
+            size: 100,
+            total: 101,
+          }),
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const transactions = await fetchTodaysTransactions(new AbortController().signal);
+
+    expect(transactions).toHaveLength(101);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const firstUrl = new URL(String(fetchMock.mock.calls[0][0]), "http://localhost");
+    const secondUrl = new URL(String(fetchMock.mock.calls[1][0]), "http://localhost");
+    expect(firstUrl.searchParams.get("size")).toBe("100");
+    expect(firstUrl.searchParams.get("page")).toBe("1");
+    expect(secondUrl.searchParams.get("page")).toBe("2");
+    expect(firstUrl.searchParams.get("from")).toBeTruthy();
+    expect(firstUrl.searchParams.get("to")).toBeTruthy();
+    const today = getTehranDate();
+    const tomorrow = getNextDate(today);
+    expect(firstUrl.searchParams.get("from")).toBe(
+      getTehranMidnightIso(today),
+    );
+    expect(firstUrl.searchParams.get("to")).toBe(
+      tomorrow ? getTehranMidnightIso(tomorrow) : null,
+    );
+  });
+});

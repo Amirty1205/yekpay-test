@@ -19,6 +19,13 @@ describe("formatMoney", () => {
     expect(formatMoney("45250", "KWD")).toBe("۴۵٫۲۵۰ KWD");
   });
 
+  it("supports English digits and separators when requested", () => {
+    expect(formatMoney("123456789", "USD", "en-US")).toBe(
+      "1,234,567.89 USD",
+    );
+    expect(formatMoney("18000", "JPY", "en-US")).toBe("18,000 JPY");
+  });
+
   it("preserves precision for large amounts and handles invalid strings safely", () => {
     expect(formatMoney("900719925474099312345", "USD")).toBe(
       "۹٬۰۰۷٬۱۹۹٬۲۵۴٬۷۴۰٬۹۹۳٬۱۲۳٫۴۵ USD",

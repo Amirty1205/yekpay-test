@@ -337,7 +337,7 @@
   .section {
     display: block;
     min-height: 66svh;
-    margin-top: 0px;
+    margin-top: 0;
     padding: var(--spacing-4);
     background: var(--color-background);
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;

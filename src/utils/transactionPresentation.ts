@@ -38,7 +38,11 @@ const statusTones: Record<string, TransactionStatusTone> = {
   refunded: "refunded",
 };
 
-export const formatMoney = (amount: string, currency: string): string => {
+export const formatMoney = (
+  amount: string,
+  currency: string,
+  locale = "fa-IR",
+): string => {
   if (!/^-?\d+$/.test(amount)) {
     return `${amount} ${currency}`.trim();
   }
@@ -48,7 +52,7 @@ export const formatMoney = (amount: string, currency: string): string => {
   const absoluteMinorUnits = minorUnits < 0n ? -minorUnits : minorUnits;
   const divisor = 10n ** BigInt(fractionDigits);
   const majorUnits = absoluteMinorUnits / divisor;
-  const formattedMajorUnits = new Intl.NumberFormat("fa-IR", {
+  const formattedMajorUnits = new Intl.NumberFormat(locale, {
     maximumFractionDigits: 0,
   }).format(majorUnits);
   const sign = minorUnits < 0n ? "−" : "";
@@ -58,13 +62,17 @@ export const formatMoney = (amount: string, currency: string): string => {
   }
 
   const minorFraction = absoluteMinorUnits % divisor;
-  const formattedFraction = new Intl.NumberFormat("fa-IR", {
+  const formattedFraction = new Intl.NumberFormat(locale, {
     minimumIntegerDigits: fractionDigits,
     maximumFractionDigits: 0,
     useGrouping: false,
   }).format(minorFraction);
+  const decimalSeparator =
+    new Intl.NumberFormat(locale)
+      .formatToParts(1.1)
+      .find((part) => part.type === "decimal")?.value ?? ".";
 
-  return `${sign}${formattedMajorUnits}٫${formattedFraction} ${currency}`.trim();
+  return `${sign}${formattedMajorUnits}${decimalSeparator}${formattedFraction} ${currency}`.trim();
 };
 
 export const formatTehranDateTime = (createdAt: string): string => {

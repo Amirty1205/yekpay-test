@@ -1,43 +1,146 @@
-import { useEffect, useState } from 'react'
-import { Bell, ChevronDown, UserRound, X } from 'lucide-react'
-import styles from './OverviewHeader.module.css'
+import { useEffect, useState } from "react";
+import {
+  ChevronDown,
+  DollarSign,
+  Euro,
+  JapaneseYen,
+  PoundSterling,
+  TurkishLira,
+  UserRound,
+  X,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import styles from "./OverviewHeader.module.css";
+import {
+  calculateCurrencyTotals,
+  fetchTodaysTransactions,
+  type CurrencyTotal,
+} from "../../utils/currencyTotals";
+import { formatMoney } from "../../utils/transactionPresentation";
 
-type CurrencyTotal = {
-  code: string
-  amount: number
-  count: number
-}
-
-const MOCK_CURRENCY_TOTALS: CurrencyTotal[] = [
-  { code: 'EUR', amount: 128450, count: 42 },
-  { code: 'USD', amount: 86200, count: 35 },
-  { code: 'AED', amount: 54300, count: 21 },
-  { code: 'GBP', amount: 31800, count: 17 },
-  { code: 'TRY', amount: 127500, count: 12 },
-  { code: 'JPY', amount: 198000, count: 9 },
-  { code: 'KWD', amount: 4200, count: 5 },
-]
-
-const topCurrencies = [...MOCK_CURRENCY_TOTALS]
-  .sort((a, b) => b.count - a.count)
-  .slice(0, 3)
-
-const [dominantCurrency, ...otherCurrencies] = topCurrencies
-
-const amountFormatter = new Intl.NumberFormat('fa-IR', {
-  maximumFractionDigits: 0,
-})
-
-function formatAmount(amount: number) {
-  return amountFormatter.format(amount)
-}
+type CurrencyTotalsState =
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | { kind: "loaded"; totals: CurrencyTotal[] };
 
 function formatCount(count: number) {
-  return `${amountFormatter.format(count)} تراکنش`
+  return `${count.toLocaleString("en-US")} تراکنش`;
+}
+
+const currencyIcons: Record<string, LucideIcon | undefined> = {
+  USD: DollarSign,
+  EUR: Euro,
+  GBP: PoundSterling,
+  JPY: JapaneseYen,
+  TRY: TurkishLira,
+};
+
+function CurrencyIcon({ code }: { code: string }) {
+  const Icon = currencyIcons[code];
+  if (!Icon) return null;
+
+  return (
+    <Icon
+      className={styles.currencyIcon}
+      size={14}
+      strokeWidth={2}
+      aria-hidden="true"
+    />
+  );
+}
+
+export function CurrencyTotalsStateMessage({
+  state,
+  onRetry,
+}: {
+  state: CurrencyTotalsState;
+  onRetry: () => void;
+}) {
+  if (state.kind === "loading") {
+    return (
+      <p className={styles.stateMessage} role="status">
+        در حال دریافت مجموع تراکنش‌ها...
+      </p>
+    );
+  }
+
+  if (state.kind === "error") {
+    return (
+      <div className={styles.errorState} role="alert">
+        <p>دریافت مجموع تراکنش‌ها ناموفق بود: {state.message}</p>
+        <button type="button" onClick={onRetry}>
+          تلاش دوباره
+        </button>
+      </div>
+    );
+  }
+
+  if (state.totals.length === 0) {
+    return (
+      <p className={styles.stateMessage}>
+        امروز تراکنش موفقی برای نمایش وجود ندارد.
+      </p>
+    );
+  }
+
+  return null;
 }
 
 function OverviewHeader() {
   const [isCurrencySheetOpen, setIsCurrencySheetOpen] = useState(false)
+  const [currencyState, setCurrencyState] = useState<CurrencyTotalsState>({
+    kind: "loading",
+  });
+  const [retryCount, setRetryCount] = useState(0);
+
+  const retry = () => {
+    setCurrencyState({ kind: "loading" });
+    setRetryCount((count) => count + 1);
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let isCurrentRequest = true;
+
+    const loadTotals = async () => {
+      try {
+        const transactions = await fetchTodaysTransactions(controller.signal);
+        if (isCurrentRequest) {
+          setCurrencyState({
+            kind: "loaded",
+            totals: calculateCurrencyTotals(transactions),
+          });
+        }
+      } catch (requestError) {
+        if (!isCurrentRequest) return;
+        if (
+          requestError instanceof DOMException &&
+          requestError.name === "AbortError"
+        ) {
+          return;
+        }
+
+        setCurrencyState({
+          kind: "error",
+          message:
+            requestError instanceof Error
+              ? requestError.message
+              : "خطای نامشخص",
+        });
+      }
+    };
+
+    void loadTotals();
+
+    return () => {
+      isCurrentRequest = false;
+      controller.abort();
+    };
+  }, [retryCount]);
+
+  const totals =
+    currencyState.kind === "loaded" ? currencyState.totals : [];
+  const [dominantCurrency, ...otherCurrencies] = totals.slice(0, 3);
 
   useEffect(() => {
     if (!isCurrencySheetOpen) return
@@ -64,42 +167,61 @@ function OverviewHeader() {
             <div className={styles.avatar} role="img" aria-label="تصویر پروفایل پذیرنده">
               <UserRound size={22} strokeWidth={1.8} aria-hidden="true" />
             </div>
-
-            <button type="button" className={styles.iconButton} aria-label="اعلان‌ها">
-              <Bell size={20} strokeWidth={1.8} aria-hidden="true" />
-            </button>
           </div>
 
           <div className={styles.summary}>
             <p className={styles.eyebrow}>تراکنش‌های امروز</p>
 
-            <div className={styles.primaryTotal}>
-              <div className={styles.primaryCodeRow}>
-                <span className={styles.primaryCode} dir="ltr">
-                  {dominantCurrency.code}
-                </span>
-                <span className={styles.primaryMeta}>{formatCount(dominantCurrency.count)}</span>
-              </div>
-              <strong className={styles.primaryAmount}>
-                {formatAmount(dominantCurrency.amount)}
-              </strong>
-            </div>
-
-            <div className={styles.secondaryTotals}>
-              {otherCurrencies.map((currency) => (
-                <div key={currency.code} className={styles.secondaryTotal}>
-                  <div className={styles.secondaryHead}>
-                    <span className={styles.secondaryCode} dir="ltr">
-                      {currency.code}
+            {dominantCurrency ? (
+              <>
+                <div className={styles.primaryTotal}>
+                  <div className={styles.primaryCodeRow}>
+                    <span className={styles.currencyLabel}>
+                      <span className={styles.primaryCode} dir="ltr">
+                        {dominantCurrency.code}
+                      </span>
+                      <CurrencyIcon code={dominantCurrency.code} />
                     </span>
-                    <span className={styles.secondaryMeta}>{formatCount(currency.count)}</span>
+                    <span className={styles.primaryMeta}>
+                      {formatCount(dominantCurrency.count)}
+                    </span>
                   </div>
-                  <strong className={styles.secondaryAmount}>
-                    {formatAmount(currency.amount)}
+                  <strong className={styles.primaryAmount}>
+                    {formatMoney(
+                      dominantCurrency.amount,
+                      dominantCurrency.code,
+                      "en-US",
+                    )}
                   </strong>
                 </div>
-              ))}
-            </div>
+
+                <div className={styles.secondaryTotals}>
+                  {otherCurrencies.map((currency) => (
+                    <div key={currency.code} className={styles.secondaryTotal}>
+                      <div className={styles.secondaryHead}>
+                        <span className={styles.currencyLabel}>
+                          <span className={styles.secondaryCode} dir="ltr">
+                            {currency.code}
+                          </span>
+                          <CurrencyIcon code={currency.code} />
+                        </span>
+                        <span className={styles.secondaryMeta}>
+                          {formatCount(currency.count)}
+                        </span>
+                      </div>
+                      <strong className={styles.secondaryAmount}>
+                        {formatMoney(currency.amount, currency.code, "en-US")}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <CurrencyTotalsStateMessage
+                state={currencyState}
+                onRetry={retry}
+              />
+            )}
           </div>
 
           <button
@@ -149,21 +271,33 @@ function OverviewHeader() {
               </button>
             </div>
 
-            <ul className={styles.currencyList}>
-              {MOCK_CURRENCY_TOTALS.map((currency) => (
-                <li key={currency.code} className={styles.currencyRow}>
-                  <div>
-                    <span className={styles.currencyCode} dir="ltr">
-                      {currency.code}
-                    </span>
-                    <span className={styles.currencyCount}>{formatCount(currency.count)}</span>
-                  </div>
-                  <strong className={styles.currencyAmount}>
-                    {formatAmount(currency.amount)}
-                  </strong>
-                </li>
-              ))}
-            </ul>
+            {currencyState.kind === "loaded" && totals.length > 0 ? (
+              <ul className={styles.currencyList}>
+                {totals.map((currency) => (
+                  <li key={currency.code} className={styles.currencyRow}>
+                    <div>
+                      <div className={styles.currencyLabel}>
+                        <span className={styles.currencyCode} dir="ltr">
+                          {currency.code}
+                        </span>
+                        <CurrencyIcon code={currency.code} />
+                      </div>
+                      <span className={styles.currencyCount}>
+                        {formatCount(currency.count)}
+                      </span>
+                    </div>
+                    <strong className={styles.currencyAmount}>
+                      {formatMoney(currency.amount, currency.code, "en-US")}
+                    </strong>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <CurrencyTotalsStateMessage
+                state={currencyState}
+                onRetry={retry}
+              />
+            )}
           </section>
         </div>
       )}

@@ -64,6 +64,21 @@ export const formatMoney = (amount: string, currency: string): string => {
   return `${sign}${formattedMajorUnits}٫${formattedFraction} ${currency}`.trim();
 };
 
+export const formatTehranDateTime = (createdAt: string): string => {
+  const date = new Date(createdAt);
+  if (!Number.isFinite(date.getTime())) return "نامشخص";
+
+  return new Intl.DateTimeFormat("fa-IR", {
+    timeZone: "Asia/Tehran",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
+};
+
 export const getTransactionStatusLabel = (status: string): string =>
   statusLabels[status] ?? (status.trim().replace(/_/g, " ") || "نامشخص");
 

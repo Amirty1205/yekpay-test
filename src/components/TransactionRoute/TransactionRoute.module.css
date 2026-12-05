@@ -1,32 +1,237 @@
 .page {
-  width: min(100% - 32px, 720px);
+  width: min(100% - 32px, 1120px);
   margin: var(--spacing-6) auto;
-  padding: var(--spacing-6);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-background);
   color: var(--color-text-primary);
 }
 
-.page h1 {
-  margin: 0 0 var(--spacing-3);
-  font-size: 1.25rem;
+.pageHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+  margin-bottom: var(--spacing-6);
 }
 
-.page p {
-  color: var(--color-text-secondary);
+.heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-3);
+}
+
+.heading h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
 }
 
 .backLink {
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
-  margin-top: var(--spacing-3);
+  justify-content: center;
+  gap: var(--spacing-2);
+  min-height: 44px;
+  padding: 0 var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
   color: var(--color-primary-hover);
   text-decoration: none;
+  white-space: nowrap;
 }
 
-.backLink:focus-visible {
+.backLink:hover {
+  background: var(--color-primary-subtle);
+}
+
+.backLink:focus-visible,
+.retryButton:focus-visible {
   outline: 2px solid var(--color-primary-hover);
   outline-offset: 3px;
+}
+
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 4px var(--spacing-2);
+  border-radius: var(--radius-md);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.statusSuccess {
+  background: var(--color-primary-subtle);
+  color: var(--color-primary-hover);
+}
+
+.statusPending {
+  background: #fff7e6;
+  color: #8a5a00;
+}
+
+.statusFailed {
+  background: #fef2f2;
+  color: #a63131;
+}
+
+.statusReview,
+.statusRefunded,
+.statusUnknown {
+  background: var(--color-surface-hover);
+  color: var(--color-text-secondary);
+}
+
+.statusPartial {
+  background: #ecfdf5;
+  color: #087a55;
+}
+
+.content {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-4);
+}
+
+.panel,
+.statePanel {
+  min-width: 0;
+  padding: var(--spacing-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-background);
+}
+
+.paymentPanel,
+.refundsPanel {
+  grid-column: 1 / -1;
+}
+
+.panel h2,
+.statePanel h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  margin: 0 0 var(--spacing-4);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.panel h2 svg {
+  color: var(--color-primary-hover);
+}
+
+.detailsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--spacing-4);
+  margin: 0;
+}
+
+.detailItem {
+  min-width: 0;
+}
+
+.detailItem dt {
+  margin-bottom: var(--spacing-1);
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+}
+
+.detailItem dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-align: right;
+}
+
+.refundList {
+  display: grid;
+  gap: var(--spacing-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.refundItem {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--spacing-4);
+  padding: var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.emptyRefunds,
+.statePanel p {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.statePanel {
+  text-align: center;
+}
+
+.statePanel h2 {
+  justify-content: center;
+}
+
+.retryButton {
+  min-height: 42px;
+  margin-top: var(--spacing-4);
+  padding: 0 var(--spacing-4);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-lg);
+  background: var(--color-primary-subtle);
+  color: var(--color-primary-hover);
+  font: inherit;
+  cursor: pointer;
+}
+
+@media (max-width: 700px) {
+  .page {
+    margin-block: var(--spacing-4);
+  }
+
+  .pageHeader {
+    align-items: flex-start;
+  }
+
+  .heading h1 {
+    font-size: 1.25rem;
+  }
+
+  .content {
+    grid-template-columns: 1fr;
+  }
+
+  .paymentPanel,
+  .refundsPanel {
+    grid-column: auto;
+  }
+
+  .detailsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .refundItem {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .pageHeader {
+    flex-direction: column-reverse;
+  }
+
+  .panel,
+  .statePanel {
+    padding: var(--spacing-4);
+  }
+
+  .detailsGrid,
+  .refundItem {
+    grid-template-columns: 1fr;
+  }
 }

@@ -17,6 +17,7 @@ import {
 } from "../../utils/tehranDate";
 import {
   formatMoney,
+  formatTehranDateTime,
   getTransactionStatusLabel,
   getTransactionStatusTone,
   type TransactionStatusTone,
@@ -71,21 +72,6 @@ const isTransactionsResponse = (
   typeof value.page === "number" &&
   typeof value.size === "number" &&
   typeof value.total === "number";
-
-const formatTransactionDate = (createdAt: string): string => {
-  const date = new Date(createdAt);
-  if (!Number.isFinite(date.getTime())) return "نامشخص";
-
-  return new Intl.DateTimeFormat("fa-IR", {
-    timeZone: "Asia/Tehran",
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(date);
-};
 
 const statusClassNames: Record<TransactionStatusTone, string> = {
   success: styles.statusSuccess,
@@ -355,7 +341,7 @@ function TransactionsSection() {
                         {transaction.card.brand} ···· {transaction.card.last4}
                       </td>
                       <td className={styles.date}>
-                        {formatTransactionDate(transaction.createdAt)}
+                        {formatTehranDateTime(transaction.createdAt)}
                       </td>
                     </tr>
                   ))}
@@ -396,7 +382,7 @@ function TransactionsSection() {
                       </div>
                       <div>
                         <dt>تاریخ و ساعت</dt>
-                        <dd>{formatTransactionDate(transaction.createdAt)}</dd>
+                        <dd>{formatTehranDateTime(transaction.createdAt)}</dd>
                       </div>
                     </dl>
                   </Link>

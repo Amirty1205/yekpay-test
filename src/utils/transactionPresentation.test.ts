@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatMoney,
+  formatTehranDateTime,
   getTransactionStatusLabel,
   getTransactionStatusTone,
 } from "./transactionPresentation";
@@ -23,6 +24,13 @@ describe("formatMoney", () => {
       "۹٬۰۰۷٬۱۹۹٬۲۵۴٬۷۴۰٬۹۹۳٬۱۲۳٫۴۵ USD",
     );
     expect(formatMoney("invalid", "USD")).toBe("invalid USD");
+  });
+});
+
+describe("formatTehranDateTime", () => {
+  it("formats timestamps in Tehran time and handles invalid values", () => {
+    expect(formatTehranDateTime("2026-12-05T08:00:00.000Z")).toContain("۱۴۰۵");
+    expect(formatTehranDateTime("not-a-date")).toBe("نامشخص");
   });
 });
 

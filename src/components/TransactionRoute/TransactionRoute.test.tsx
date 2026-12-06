@@ -31,13 +31,18 @@ const payment: Transaction = {
   description: "Order payment",
 };
 
-const refund = (id: string, amount: string): Transaction => ({
+const refund = (
+  id: string,
+  amount: string,
+  fee = payment.fee,
+): Transaction => ({
   ...payment,
   id,
   type: "refund",
   parentId: payment.id,
   status: "pending",
   amount,
+  fee,
   createdAt: "2026-12-05T09:00:00.000Z",
 });
 
@@ -77,6 +82,8 @@ describe("TransactionRouteView", () => {
 
     expect(markup).toContain("جزئیات تراکنش");
     expect(markup).toContain("$ 123.45");
+    expect(markup).toContain("کارمزد خدمات");
+    expect(markup).toContain("$ 2.00");
     expect(markup).toContain("ORD-100001");
     expect(markup).toContain("payment_1");
     expect(markup).toContain("John Doe");
@@ -86,6 +93,23 @@ describe("TransactionRouteView", () => {
     expect(markup).toContain("1405");
     expect(markup).not.toMatch(/[۰-۹٠-٩]/);
     expect(markup).toContain("Order payment");
+  });
+
+  it("renders the service fee for each refund in transaction details", () => {
+    const markup = renderView({
+      kind: "found",
+      transaction: details({
+        refunds: [
+          refund("refund_1", "1234", "50"),
+          refund("refund_2", "500", "0"),
+        ],
+      }),
+    });
+
+    expect(markup.match(/کارمزد خدمات/g)).toHaveLength(3);
+    expect(markup).toContain("$ 2.00");
+    expect(markup).toContain("$ 0.50");
+    expect(markup).toContain("$ 0.00");
   });
 
   it("renders all refunds with amount, status, date, and transaction ID", () => {

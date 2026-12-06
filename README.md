@@ -1,75 +1,74 @@
-# React + TypeScript + Vite
+# داشبورد مدیریت  تراکنش ها - YekPay
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+## معرغی پروژه
+این پروژه یک داشبورد فرانت‌اند برای مشاهده و مدیریت تراکنش‌های یک کسب‌وکار بین‌المللی است. تمرکز اصلی آن بر نمایش تراکنش‌های روز، محاسبه مجموع مبالغ به تفکیک ارز، جست‌وجو و فیلتر تراکنش‌ها و مدیریت بازپرداخت‌ها است.
 
-Currently, two official plugins are available:
+### تکنولوژی ها:
+React - TypeScript 
+MSW برای شبیه سازی بک اند
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## 1. ابهامات و فرضیات
+### ابهام :
+تراکنش ها با ارز های مختلفی انحام میشوند. آیا برای نمایش مجموع تراکنش ها باید آ«ها را به یک ارز پایه تبدیل کرد؟
 
-## React Compiler
+### فرض : 
+با توجه به ارائه نشدن منبع نرخ تبدیل و برای جلوگیری از ارائه اعداد غیر واقعی و غیر دقیق، تصمیم گرفته شد که مجموع تراکنش های هر ارز به صورت جداگانه نمایش داده شود.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
 
-## Expanding the ESLint configuration
+## 2. MVP محدوده
+نمایش تراکنش‌های روز و مجموع مبالغ به تفکیک ارز
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+جست‌وجو بر اساس شناسه سفارش، ایمیل و چهار رقم آخر کارت
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+فیلتر بر اساس بازه زمانی و وضعیت تراکنش
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+مشاهده جزئیات پرداخت و تاریخچه بازپرداخت‌ها
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+ثبت بازپرداخت کامل و جزئی
 
-```
+اضافه شدن تراکنش‌های جدید بدون بارگذاری مجدد کل فهرست
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+رابط کاربری ساده برای صرفه جویی در زمان ارائه نسخه اول
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+### مواردی که در نسخه اول نیستند
+تبدیل ارزها و نمایش مجموع در یک ارز پایه: این قابلیت می‌توانست مقایسه کلی حجم تراکنش‌ها را ساده‌تر کند؛ اما به نرخ تبدیل معتبر و به‌روز نیاز دارد. به دلیل نبود چنین منبعی در محدوده پروژه، از پیاده‌سازی آن خودداری شد تا عددی گمراه‌کننده نمایش داده نشود.
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+نمایش تاریخچه مالی به صورت نمایش گرافیکی نمودار به دلیل ساده و خوانا نگهداشتن رابط کاربری و همینطور صرفه جویی در زمان
 
-```
+
+## 3. تصمیمات مهم طراحی
+
+استفاده از رنگ سبز به عنوان هویت بصری با الهام از سایت یک پی
+
+طراحی صفحه اصلی با الهام از اپ بلوبانک
+
+قرار دادن فهرست تراکنش ها با دسترسی آسان در صفحه اصلی
+
+تفاوت چیدمان دسکتاپ و موبایل: فیلترها در دسکتاپ در کنار فهرست قرار دارند، اما در موبایل در یک پنل جداگانه نمایش داده می‌شوند تا فضای محدود صفحه حفظ شود.
+
+## 4. API پیشنهادات بهبود
+
+1. ارائه معادل دلاری مبالغ: بهتر است بک‌اند علاوه بر مجموع هر ارز، نرخ تبدیل و معادل دلاری آن را نیز برگرداند. نرخ تبدیل باید همراه با منبع و زمان به‌روزرسانی مشخص باشد تا محاسبات قابل اعتماد باشند.
+
+2. ارائه تعداد کل نتایج: بهتر است API فهرست تراکنش‌ها، تعداد کل نتایج منطبق با فیلترها را در پاسخ برگرداند تا فرانت‌اند برای محاسبه تعداد کل، مجبور به دریافت و جمع‌زدن تمام صفحات نباشد.
+
+## 5. پاسخ به پرسش های فنی
+
+1. استفاده نشده است Idempotency-Key برای درخواست بازپرداخت از
+برای تصحیح این خطا باید برای هر درخواست یک کلید ویژه تولید کرد و در صورت ارسال مجدد درخواست با همان کلید و همان اطلاعات، نتیجه قبلی برگردانده شودو بازپرداخت تکراری ایجاد نشود.
+Timeout همچنین در صورت مواجه شدن درخواست با:
+بهتر است پیش از ارسال مجدد، وضعیت درخواست قبلی با همان کلید بررسی شود؛ زیرا ممکن است عملیات در سمت سرور ثبت شده باشد.
+
+2. ابتدا باید بازه زمانی، و فیلتر ها بررسی شوند تا احتمال خطای انسانی در نظر گرفته شده باشد
+سپس تراکنش ها و بازپرداخت ها با شناسه های یکتا تطبیق داده شوند. وضعیت تراکنش ها، کارمزد ها، نرخ تبدیل ارز(درصورت تبدیل ارز در سایت)، تراکنش های تکراری و عملیات ناموفق نیز بررسی شوند
+و در نهایت گزارش تسویه حسابداری به هنوان مرجع اصلی قرار گیرد
+
+3. در این شرایط یکی از اولین گلوگاه ها دریافت و پردازش تمامی مبالغ در تمامی صفحات می باشد.اولین تغییر انتقال محاسبه مجموع تراکنش ها به بک اند و دریافت مستقیم آن می باشد.
+
+## 6. زمان صرف شده
+روز اول: 2 ساعت تحلیل و بررسی درخواست و نیازمندی ها، برنامه ریزی اولیه و شروع پروژه
+
+روز دوم: 10 الی 11 ساعت پیاده سازی شبیه سازی بک اند همراه با تست ها
+
+روز سوم: 7 الی 8 ساعت نهایی سازی شبیه سازی بک اند
+و 2 الی 3 ساعت طراحی رابط کاربری و فرانت اند

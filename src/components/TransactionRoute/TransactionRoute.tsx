@@ -135,6 +135,9 @@ export function TransactionRouteView({
               <DetailItem label="مبلغ">
                 {formatMoney(transaction.amount, transaction.currency)}
               </DetailItem>
+              <DetailItem label="کارمزد خدمات">
+                {formatMoney(transaction.fee, transaction.currency)}
+              </DetailItem>
               <DetailItem label="نوع تراکنش">
                 {transaction.type === "payment" ? "پرداخت" : "بازپرداخت"}
               </DetailItem>
@@ -230,6 +233,9 @@ export function TransactionRouteView({
                     <li className={styles.refundItem} key={refund.id}>
                       <DetailItem label="مبلغ">
                         {formatMoney(refund.amount, refund.currency)}
+                      </DetailItem>
+                      <DetailItem label="کارمزد خدمات">
+                        {formatMoney(refund.fee, refund.currency)}
                       </DetailItem>
                       <div className={styles.detailItem}>
                         <dt>وضعیت</dt>

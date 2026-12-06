@@ -146,15 +146,34 @@ describe("transactionStore", () => {
     expect(dashboardRefreshes).toBe(2);
   });
 
-  it("persists the replacement dataset after a store reset", async () => {
+  it("regenerates and persists a clean dataset with reset IDs", async () => {
+    const refund = store.createRefund("payment_1", "1000", "Existing refund");
     store.addTransaction({ ...mockPayment, id: "generated_txn_1" });
     store.resetTransactionStore();
     const resetTransactions = store.getTransactions();
+
+    expect(generateTransactionsMock).toHaveBeenLastCalledWith(3000);
+    expect(resetTransactions).toEqual([mockPayment]);
+    expect(
+      resetTransactions.some(
+        (transaction) =>
+          transaction.type === "refund" ||
+          transaction.id.startsWith("generated_txn_"),
+      ),
+    ).toBe(false);
+    expect(
+      JSON.parse(storageData.get(storageKey) ?? "{}").transactions,
+    ).toEqual(resetTransactions);
 
     await reloadStore();
 
     expect(store.getTransactions()).toEqual(resetTransactions);
     expect(generateTransactionsMock).toHaveBeenCalledTimes(2);
+    expect(refund).not.toBeNull();
+    expect(store.createRefund("payment_1", "1000", "New refund")?.id).toBe(
+      "refund_1",
+    );
+    expect(store.addGeneratedTransaction()?.id).toBe("generated_txn_1");
   });
 
   it("persists refunds, their statuses, and the next refund ID", async () => {
@@ -352,9 +371,11 @@ describe("transactionStore", () => {
     const initialCount = store.getTransactions().length;
 
     expect(vi.getTimerCount()).toBe(0);
+    expect(store.isAutomaticTransactionGenerationRunning()).toBe(false);
     store.startAutomaticTransactionGeneration();
     store.startAutomaticTransactionGeneration();
 
+    expect(store.isAutomaticTransactionGenerationRunning()).toBe(true);
     expect(vi.getTimerCount()).toBe(1);
     expect(Number(timeout.mock.calls[0]?.[1])).toBe(5_000);
 
@@ -390,7 +411,102 @@ describe("transactionStore", () => {
     expect(random).toHaveBeenCalled();
 
     store.stopAutomaticTransactionGeneration();
+    expect(store.isAutomaticTransactionGenerationRunning()).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("pauses recurring generation without deleting data and can resume once", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const initialCount = store.getTransactions().length;
+
+    store.startAutomaticTransactionGeneration();
+    store.startAutomaticTransactionGeneration();
+    expect(vi.getTimerCount()).toBe(1);
+
+    store.pauseAutomaticTransactionGeneration();
+    expect(store.isAutomaticTransactionGenerationRunning()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(store.getTransactions()).toHaveLength(initialCount);
+
+    store.startAutomaticTransactionGeneration();
+    store.startAutomaticTransactionGeneration();
+    expect(store.isAutomaticTransactionGenerationRunning()).toBe(true);
+    expect(vi.getTimerCount()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(store.getTransactions()).toHaveLength(initialCount + 1);
+    expect(store.getTransactions()[0]?.status).toBe("pending");
+  });
+
+  it("keeps payment and refund lifecycle transitions active while generation is paused", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const refund = store.createRefund("payment_1", "1000", "Existing refund");
+    const generated = store.addGeneratedTransaction();
+
+    store.startAutomaticTransactionGeneration();
+    store.pauseAutomaticTransactionGeneration();
+
+    expect(vi.getTimerCount()).toBe(2);
+    await vi.advanceTimersByTimeAsync(5_500);
+
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === generated?.id)?.status,
+    ).toBe("succeeded");
+    expect(store.getTransactions()).toHaveLength(3);
+
+    await vi.advanceTimersByTimeAsync(14_500);
+
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === refund?.id)?.status,
+    ).toBe("succeeded");
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === "payment_1")?.status,
+    ).toBe("partially_refunded");
+    expect(store.getTransactions()).toHaveLength(3);
+  });
+
+  it("manually adds a pending payment that transitions and persists", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const initialCount = store.getTransactions().length;
+
+    const generated = store.addGeneratedTransaction();
+
+    expect(generated).toMatchObject({
+      id: "generated_txn_1",
+      type: "payment",
+      status: "pending",
+    });
+    expect(store.getTransactions()).toHaveLength(initialCount + 1);
+    expect(store.isAutomaticTransactionGenerationRunning()).toBe(false);
+    expect(JSON.parse(storageData.get(storageKey) ?? "{}")).toMatchObject({
+      transactions: expect.arrayContaining([
+        expect.objectContaining({ id: "generated_txn_1", status: "pending" }),
+      ]),
+    });
+
+    await vi.advanceTimersByTimeAsync(5_500);
+
+    expect(
+      store
+        .getTransactions()
+        .find((transaction) => transaction.id === generated?.id)?.status,
+    ).toBe("succeeded");
+    expect(JSON.parse(storageData.get(storageKey) ?? "{}")).toMatchObject({
+      transactions: expect.arrayContaining([
+        expect.objectContaining({ id: "generated_txn_1", status: "succeeded" }),
+      ]),
+    });
   });
 
   it("persists pending generated payments and resumes their terminal transition", async () => {
